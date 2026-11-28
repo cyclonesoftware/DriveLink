@@ -15,6 +15,13 @@ namespace DriveLink.Services;
 
 public class SftpFileSystem : FileSystemBase
 {
+    // SFTP connection pool size, and the max number of concurrent SFTP write handles
+    // a single large file may fan out across.  8 × ~32 KiB in flight covers the
+    // bandwidth-delay product of a typical remote/VPN link (fills the pipe instead of
+    // stalling on one synchronous write at a time).  Small files never ramp past one.
+    private const int PoolSize     = 8;
+    private const int WriteWorkers = 8;
+
     private SftpClientPool _pool = null!;
     private readonly ConnectionProfile _profile;
     private readonly bool _hideDotFiles;
@@ -107,27 +114,55 @@ public class SftpFileSystem : FileSystemBase
         private int _prefetchLen;
         private Task? _prefetchTask;
 
+        // ── Write bookkeeping ───────────────────────────────────────────
+        //
+        // Best-known file length, tracked locally so the common sequential
+        // write path never has to issue an FSTAT round-trip (SftpFileStream.Length
+        // flushes and stats the server).  -1 = not yet known.
+        private long _knownLength = -1;
+
+        // Base FileInfo captured at Open/Create so Write can return an updated
+        // result (just the new size) without a GetAttributes round-trip.
+        private FileInfo _baseInfo;
+        private bool _hasBaseInfo;
+
+        // Parent directory listing is evicted once per handle (on first write)
+        // instead of on every block, so bulk copies don't churn the dir cache.
+        public bool DirCacheInvalidated;
+
+        // ── Async write-behind ──────────────────────────────────────────
+        //
+        // Engaged lazily on the first sequential write.  Fans a file's writes out
+        // across several concurrent SFTP handles to fill the bandwidth-delay product.
+        // Small files that only ever get one or two writes never ramp past a single
+        // worker, so they don't pay for the extra handles.
+        private readonly int _maxWriteWorkers;
+        private SftpWriteBehind? _writeBehind;
+
         /// <summary>
         /// Lazy constructor — does NOT acquire a pool connection.  The vast
         /// majority of FileContexts opened by Explorer are for metadata only
         /// and never read/write, so deferring the connection avoids exhausting
         /// the pool during directory browsing and bulk copy operations.
         /// </summary>
-        public FileContext(SftpClientPool pool, string path)
+        public FileContext(SftpClientPool pool, string path, int maxWriteWorkers = 1)
         {
             _pool = pool;
             _path = path;
+            _maxWriteWorkers = Math.Max(1, maxWriteWorkers);
         }
 
         /// <summary>
         /// Eager constructor for Create — acquires a pool connection immediately
         /// because we know data will be written right away.
         /// </summary>
-        public FileContext(SftpClientPool pool, string path, Func<SftpClient, SftpFileStream> openStream)
+        public FileContext(SftpClientPool pool, string path, int maxWriteWorkers,
+            Func<SftpClient, SftpFileStream> openStream)
         {
             _pool   = pool;
             _lease  = pool.Acquire();
             _path   = path;
+            _maxWriteWorkers = Math.Max(1, maxWriteWorkers);
             _stream = openStream(_lease.Value.Client);
         }
 
@@ -214,12 +249,98 @@ public class SftpFileSystem : FileSystemBase
             _prefetchTask   = null;
         }
 
+        /// <summary>Seeds the FileInfo template returned by writes. Called after Open/Create.</summary>
+        public void SetBaseInfo(FileInfo info)
+        {
+            _baseInfo    = info;
+            _hasBaseInfo = true;
+            _knownLength = (long)info.FileSize;
+        }
+
+        /// <summary>
+        /// Current length as far as we know, querying the server (via the stream)
+        /// only the first time — needed for constrained/append writes.
+        /// Must be called under Lock (drain the write-behind first for accuracy).
+        /// </summary>
+        public long GetLengthUnsafe()
+        {
+            long len = _knownLength;
+            if (_writeBehind != null) len = Math.Max(len, _writeBehind.KnownLength);
+            if (len < 0)
+            {
+                len = GetOrOpenStreamUnsafe().Length;
+                _knownLength = len;
+            }
+            return len;
+        }
+
+        /// <summary>
+        /// Returns the async write-behind engine, creating it on first use.  Must be
+        /// called under Lock, but the returned engine's <c>Write</c> must be invoked
+        /// WITHOUT Lock held (it can block for back-pressure while a concurrent Drain
+        /// needs to make progress).
+        /// </summary>
+        public SftpWriteBehind AcquireWriteBehindUnsafe()
+            => _writeBehind ??= new SftpWriteBehind(
+                   _pool, _path, _maxWriteWorkers, _knownLength < 0 ? 0 : _knownLength);
+
+        /// <summary>Blocks until all queued async writes are written and flushed. Must be called under Lock.</summary>
+        public void DrainWriteBehind() => _writeBehind?.DrainPending();
+
+        /// <summary>
+        /// Writes <paramref name="count"/> bytes at <paramref name="offset"/>.  Skips the
+        /// Seek when the stream is already positioned there, so contiguous writes accumulate
+        /// in SSH.NET's 256 KiB buffer and flush as batched SFTP writes instead of one
+        /// synchronous round-trip per block.  No per-write Flush — data is flushed on the
+        /// WinFsp Flush callback and on Close.  Must be called under Lock.
+        /// </summary>
+        public void WriteAtUnsafe(long offset, byte[] data, int count)
+        {
+            var stream = GetOrOpenStreamUnsafe();
+            if (stream.Position != offset)
+                stream.Seek(offset, SeekOrigin.Begin);
+            stream.Write(data, 0, count);
+            long end = offset + count;
+            if (end > _knownLength) _knownLength = end;
+        }
+
+        /// <summary>Records a length change made outside WriteAtUnsafe (truncate/set-size). Must be called under Lock.</summary>
+        public void SetKnownLength(long length)
+        {
+            _knownLength = length;
+            _writeBehind?.SetKnownLength(length);
+        }
+
+        /// <summary>Builds the post-write FileInfo from the tracked size — no round-trip.</summary>
+        public bool TryBuildWriteResult(out FileInfo info)
+        {
+            info = _baseInfo;
+            if (!_hasBaseInfo) return false;
+            long len = _knownLength;
+            if (_writeBehind != null) len = Math.Max(len, _writeBehind.KnownLength);
+            ulong size = (ulong)Math.Max(len, 0);
+            info.FileSize       = size;
+            info.AllocationSize = (size + 4095) & ~4095UL;
+            return true;
+        }
+
+        /// <summary>Flushes buffered + queued writes to the server. Must be called under Lock.</summary>
+        public void FlushUnsafe()
+        {
+            _writeBehind?.DrainPending();
+            _stream?.Flush();
+        }
+
         public void Dispose()
         {
             lock (Lock)
             {
                 if (_disposed) return;
                 _disposed = true;
+                // Drain and close the async write handles first so all data is
+                // committed before we tear down the primary handle.
+                try { _writeBehind?.Dispose(); } catch { }
+                _writeBehind = null;
                 try { _prefetchTask?.Wait(500); } catch { }
                 try { _stream?.Flush(); } catch { }
                 _stream?.Dispose();
@@ -247,7 +368,7 @@ public class SftpFileSystem : FileSystemBase
             };
             client.HostKeyReceived += VerifyHostKey;
             return client;
-        }, poolSize: 4);
+        }, poolSize: PoolSize);
 
         // Validate connectivity by acquiring and immediately returning one client.
         try
@@ -356,17 +477,17 @@ public class SftpFileSystem : FileSystemBase
 
     private void VerifyHostKey(object? sender, HostKeyEventArgs e)
     {
-        var presented = NormalizeHostKeyFingerprint(e.FingerPrintSHA256);
-        var trusted = NormalizeHostKeyFingerprint(_profile.HostKeyFingerprint);
+        var decision = HostKeyPolicy.Evaluate(_profile.HostKeyFingerprint, e.FingerPrintSHA256);
+        var presented = decision.PresentedFingerprint;
+        var trusted = decision.TrustedFingerprint;
+        e.CanTrust = decision.CanTrust;
 
-        if (string.IsNullOrWhiteSpace(trusted))
+        if (decision.IsFirstUse)
         {
             _profile.HostKeyFingerprint = presented;
-            e.CanTrust = true;
             return;
         }
 
-        e.CanTrust = string.Equals(trusted, presented, StringComparison.Ordinal);
         if (!e.CanTrust)
         {
             _hostKeyMismatchMessage =
@@ -382,16 +503,6 @@ public class SftpFileSystem : FileSystemBase
         }
     }
 
-    private static string? NormalizeHostKeyFingerprint(string? fingerprint)
-    {
-        if (string.IsNullOrWhiteSpace(fingerprint)) return null;
-
-        var value = fingerprint.Trim();
-        if (value.StartsWith("SHA256:", StringComparison.OrdinalIgnoreCase))
-            value = value["SHA256:".Length..];
-
-        return "SHA256:" + value.Trim().TrimEnd('=');
-    }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -567,7 +678,11 @@ public class SftpFileSystem : FileSystemBase
             // metadata — without lazy open that would be an SSH_FXP_OPEN + SSH_FXP_CLOSE
             // round-trip per file, serialised over a single SSH channel = seconds of delay.
             if (!attrs.IsDirectory)
-                fileDesc = new FileContext(_pool, path);
+            {
+                var ctx = new FileContext(_pool, path, WriteWorkers);
+                ctx.SetBaseInfo(fileInfo);   // seed size/timestamps for cheap write results
+                fileDesc = ctx;
+            }
 
             return STATUS_SUCCESS;
         }
@@ -583,6 +698,35 @@ public class SftpFileSystem : FileSystemBase
         fileNode = path; fileDesc = null!; fileInfo = default;
         if (_readOnly) return STATUS_ACCESS_DENIED;
         if (IsDotFile(fileName)) return STATUS_ACCESS_DENIED;
+
+        // If the target already exists, report a collision so WinFsp falls back to
+        // Open.  This is the WinFsp contract for the OPEN_IF / OVERWRITE_IF / SUPERSEDE
+        // dispositions — it's what lets Explorer show the merge/replace/skip prompt
+        // when copying a folder (or file) over an existing one, instead of a hard
+        // "unexpected error".  It also stops OPEN_IF on an existing file from
+        // truncating it (FileMode.Create below would otherwise wipe it).
+        //
+        // Lean on the caches that GetSecurityByName just warmed: a cached attr entry
+        // means it exists (collision); a fresh negative-cache entry means it doesn't,
+        // so the common brand-new-file path adds no round-trip.  Only fall through to
+        // a stat when neither cache can answer.
+        if (_attrCache.TryGetValue(path, out var cachedAttr) && DateTime.UtcNow < cachedAttr.Expires)
+            return STATUS_OBJECT_NAME_COLLISION;
+
+        bool knownAbsent = _negCache.TryGetValue(path, out var negExp) && DateTime.UtcNow < negExp;
+        if (!knownAbsent)
+        {
+            try
+            {
+                GetAttributesCached(path);
+                return STATUS_OBJECT_NAME_COLLISION;
+            }
+            catch (SshException)
+            {
+                _negCache[path] = DateTime.UtcNow.Add(_negCacheTtl);
+            }
+        }
+
         bool isDir = (fileAttributes & (uint)System.IO.FileAttributes.Directory) != 0;
         try
         {
@@ -593,15 +737,19 @@ public class SftpFileSystem : FileSystemBase
             }
             else
             {
-                // Open eagerly for Create — we know data will be written immediately.
-                fileDesc = new FileContext(_pool, path, client =>
+                // Open eagerly for Create — creating the file server-side now so the
+                // async write-behind workers can open their own write handles to it.
+                fileDesc = new FileContext(_pool, path, WriteWorkers, client =>
                 {
                     try   { return client.Open(path, FileMode.Create, FileAccess.ReadWrite); }
                     catch { return client.Open(path, FileMode.Create, FileAccess.Write); }
                 });
             }
             InvalidateCache(path);
-            return GetFileInfo(path, fileDesc, out fileInfo);
+            int status = GetFileInfo(path, fileDesc, out fileInfo);
+            if (status == STATUS_SUCCESS && fileDesc is FileContext created)
+                created.SetBaseInfo(fileInfo);   // seed size/timestamps for cheap write results
+            return status;
         }
         catch (SshException ex) { return MapException(ex); }
     }
@@ -640,6 +788,7 @@ public class SftpFileSystem : FileSystemBase
                 {
                     var stream = ctx.GetOrOpenStreamUnsafe();
                     stream.SetLength(0);
+                    ctx.SetKnownLength(0);
                     ctx.ResetReadAhead();
                 }
             }
@@ -657,10 +806,22 @@ public class SftpFileSystem : FileSystemBase
     public override int Flush(object fileNode, object fileDesc, out FileInfo fileInfo)
     {
         fileInfo = default;
-        // SFTP has no explicit fsync — data is committed on write.
-        // Just return cached FileInfo; don't force a round-trip.
+        // Writes are buffered in SSH.NET and flushed lazily, so honor the flush
+        // request by pushing any buffered data to the server now.
         try
         {
+            if (fileDesc is FileContext ctx)
+            {
+                lock (ctx.Lock)
+                {
+                    ctx.FlushUnsafe();
+                    // Return the tracked size without a GetAttributes round-trip
+                    // (Write evicts the attr cache, so GetFileInfo would hit the wire).
+                    if (ctx.TryBuildWriteResult(out fileInfo))
+                        return STATUS_SUCCESS;
+                }
+            }
+
             if (fileNode is string path)
                 return GetFileInfo(path, fileDesc, out fileInfo);
             return STATUS_SUCCESS;
@@ -731,6 +892,10 @@ public class SftpFileSystem : FileSystemBase
             {
                 lock (ctx.Lock)
                 {
+                    // Flush any queued async writes so a read-after-write on the same
+                    // handle observes the freshly-written bytes.
+                    ctx.DrainWriteBehind();
+
                     // Try the prefetch buffer first — zero-cost if it matches.
                     int prefetched = ctx.TryReadFromPrefetch((long)offset, buf, 0, (int)length);
                     if (prefetched > 0)
@@ -759,6 +924,11 @@ public class SftpFileSystem : FileSystemBase
                 if (read > 0) Marshal.Copy(buf, 0, buffer, read);
                 bytesTransferred = (uint)read;
             }
+
+            // WinFsp contract: a read that returns no bytes for a non-empty request
+            // is end-of-file, not a zero-length success.
+            if (bytesTransferred == 0 && length > 0)
+                return STATUS_END_OF_FILE;
             return STATUS_SUCCESS;
         }
         catch (SshException ex) { return MapException(ex); }
@@ -775,62 +945,114 @@ public class SftpFileSystem : FileSystemBase
         bytesTransferred = 0; fileInfo = default;
         if (_readOnly) return STATUS_ACCESS_DENIED;
         var path = (string)fileNode;
-        var buf = ArrayPool<byte>.Shared.Rent((int)length);
         try
         {
             if (fileDesc is FileContext ctx)
             {
+                // Constrained-I/O and append writes need a consistent view of the
+                // current length, so they run synchronously against the primary handle
+                // after draining any in-flight async writes.  These are rare (paging /
+                // memory-mapped / append); the common copy path never hits them.
+                if (constrainedIo || writeToEndOfFile)
+                {
+                    var buf = ArrayPool<byte>.Shared.Rent((int)length);
+                    try
+                    {
+                        lock (ctx.Lock)
+                        {
+                            ctx.DrainWriteBehind();
+                            long fileLen = ctx.GetLengthUnsafe();
+                            long writeAt = (long)offset;
+                            if (constrainedIo)
+                            {
+                                if ((long)offset >= fileLen)
+                                    return GetFileInfo(path, fileDesc, out fileInfo);
+                                long available = fileLen - (long)offset;
+                                if ((long)length > available) length = (uint)available;
+                            }
+                            if (writeToEndOfFile) writeAt = fileLen;
+
+                            Marshal.Copy(buffer, buf, 0, (int)length);
+                            ctx.WriteAtUnsafe(writeAt, buf, (int)length);
+                            ctx.FlushUnsafe();
+                            bytesTransferred = length;
+                            ctx.ResetReadAhead();
+                            InvalidateWriteCaches(ctx, path);
+                            if (ctx.TryBuildWriteResult(out fileInfo))
+                                return STATUS_SUCCESS;
+                            return GetFileInfo(path, fileDesc, out fileInfo);
+                        }
+                    }
+                    finally { ArrayPool<byte>.Shared.Return(buf); }
+                }
+
+                // Fast path — copy the block into a pooled buffer and hand it to the
+                // async write-behind engine, which fans writes across several SFTP
+                // handles to fill the link.  Enqueue is done WITHOUT ctx.Lock held so
+                // back-pressure can't deadlock a concurrent drain.
+                var jobBuf = ArrayPool<byte>.Shared.Rent((int)length);
+                Marshal.Copy(buffer, jobBuf, 0, (int)length);
+
+                SftpWriteBehind wb;
                 lock (ctx.Lock)
                 {
-                    var stream  = ctx.GetOrOpenStreamUnsafe();
-                    long fileLen = stream.Length;
-
-                    if (constrainedIo)
-                    {
-                        if ((long)offset >= fileLen)
-                            return GetFileInfo(path, fileDesc, out fileInfo);
-                        long available = fileLen - (long)offset;
-                        if ((long)length > available) length = (uint)available;
-                    }
-
-                    Marshal.Copy(buffer, buf, 0, (int)length);
-
-                    long writeAt = writeToEndOfFile ? fileLen : (long)offset;
-                    stream.Seek(writeAt, SeekOrigin.Begin);
-                    stream.Write(buf, 0, (int)length);
-                    stream.Flush();
-                    bytesTransferred = length;
+                    wb = ctx.AcquireWriteBehindUnsafe();
                     ctx.ResetReadAhead();
+                    InvalidateWriteCaches(ctx, path);
                 }
+
+                wb.Write((long)offset, jobBuf, (int)length);   // takes ownership of jobBuf
+                bytesTransferred = length;
+
+                lock (ctx.Lock) ctx.TryBuildWriteResult(out fileInfo);
+                return STATUS_SUCCESS;
             }
             else
             {
-                Marshal.Copy(buffer, buf, 0, (int)length);
-                using var lease = _pool.Acquire();
-                var existing = lease.Client.ReadAllBytes(path);
-                long writeAt = writeToEndOfFile ? existing.Length : (long)offset;
-
-                if (constrainedIo)
+                var buf = ArrayPool<byte>.Shared.Rent((int)length);
+                try
                 {
-                    if (writeAt >= existing.Length)
-                        return GetFileInfo(path, fileDesc, out fileInfo);
-                    long available = existing.Length - writeAt;
-                    if ((long)length > available) length = (uint)available;
+                    Marshal.Copy(buffer, buf, 0, (int)length);
+                    using var lease = _pool.Acquire();
+                    var existing = lease.Client.ReadAllBytes(path);
+                    long writeAt = writeToEndOfFile ? existing.Length : (long)offset;
+
+                    if (constrainedIo)
+                    {
+                        if (writeAt >= existing.Length)
+                            return GetFileInfo(path, fileDesc, out fileInfo);
+                        long available = existing.Length - writeAt;
+                        if ((long)length > available) length = (uint)available;
+                    }
+
+                    long newSize = Math.Max(existing.Length, writeAt + length);
+                    var  merged  = new byte[newSize];
+                    Buffer.BlockCopy(existing, 0, merged, 0, existing.Length);
+                    Buffer.BlockCopy(buf,      0, merged, (int)writeAt, (int)length);
+                    lease.Client.WriteAllBytes(path, merged);
+                    bytesTransferred = length;
+
+                    InvalidateCache(path);
+                    return GetFileInfo(path, fileDesc, out fileInfo);
                 }
-
-                long newSize = Math.Max(existing.Length, writeAt + length);
-                var  merged  = new byte[newSize];
-                Buffer.BlockCopy(existing, 0, merged, 0, existing.Length);
-                Buffer.BlockCopy(buf,      0, merged, (int)writeAt, (int)length);
-                lease.Client.WriteAllBytes(path, merged);
-                bytesTransferred = length;
+                finally { ArrayPool<byte>.Shared.Return(buf); }
             }
-
-            InvalidateCache(path);
-            return GetFileInfo(path, fileDesc, out fileInfo);
         }
         catch (SshException ex) { return MapException(ex); }
-        finally { ArrayPool<byte>.Shared.Return(buf); }
+    }
+
+    /// <summary>
+    /// Post-write cache maintenance: keep the attr cache from serving a stale size,
+    /// and evict the parent directory listing once per handle (not per block).
+    /// </summary>
+    private void InvalidateWriteCaches(FileContext ctx, string path)
+    {
+        InvalidateFileOnly(path);
+        if (ctx.DirCacheInvalidated) return;
+        ctx.DirCacheInvalidated = true;
+        var trimmed = path.TrimEnd('/');
+        int lastSlash = trimmed.LastIndexOf('/');
+        if (lastSlash > 0) _dirCache.TryRemove(trimmed[..lastSlash], out _);
     }
 
     // ── Directory listing ─────────────────────────────────────────────────────
@@ -956,7 +1178,18 @@ public class SftpFileSystem : FileSystemBase
         try
         {
             using var lease = _pool.Acquire();
-            lease.Client.RenameFile(oldPath, newPath);
+            try
+            {
+                lease.Client.RenameFile(oldPath, newPath);
+            }
+            catch (SshException) when (replaceIfExists)
+            {
+                // SSH_FXP_RENAME fails if the destination exists on most servers,
+                // but WinFsp asked us to replace it (e.g. a move-with-overwrite).
+                // Remove the destination file, then retry the rename.
+                try { lease.Client.DeleteFile(newPath); } catch { /* not a plain file / already gone */ }
+                lease.Client.RenameFile(oldPath, newPath);
+            }
             InvalidateCache(oldPath);
             InvalidateCache(newPath);
             return STATUS_SUCCESS;
@@ -983,6 +1216,7 @@ public class SftpFileSystem : FileSystemBase
                 {
                     var stream = ctx.GetOrOpenStreamUnsafe();
                     stream.SetLength((long)newSize);
+                    ctx.SetKnownLength((long)newSize);
                 }
             }
             else

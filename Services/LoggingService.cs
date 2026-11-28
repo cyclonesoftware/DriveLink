@@ -14,6 +14,30 @@ public static class LoggingService
     public static int RetentionDays { get; set; } = 7;
     private static readonly object Lock = new();
     private static bool _cleanedThisSession;
+    private static readonly AsyncLocal<Action<string>?> CaptureSink = new();
+
+    /// <summary>Capture redacted lines in this async flow without accessing log files.</summary>
+    public static IDisposable Capture(Action<string> sink)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        var scope = new CaptureScope(CaptureSink.Value);
+        CaptureSink.Value = sink;
+        return scope;
+    }
+
+    private sealed class CaptureScope(Action<string>? previous) : IDisposable
+    {
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            if (!_disposed)
+            {
+                CaptureSink.Value = previous;
+                _disposed = true;
+            }
+        }
+    }
     private static readonly Regex SecretPattern = new(
         @"(?i)(password|passphrase|privatekeypassphraseencrypted|passwordencrypted)\s*[:=]\s*[^;\r\n]+",
         RegexOptions.Compiled);
@@ -132,6 +156,14 @@ public static class LoggingService
         {
             try
             {
+                var profileText = profile is null ? string.Empty : " " + ProfileContext(profile);
+                var line = $"{DateTimeOffset.Now:O} [{level}] {Safe(eventName)} {Redact(Safe(message))}{profileText}";
+                if (CaptureSink.Value is { } sink)
+                {
+                    sink(line);
+                    return;
+                }
+
                 Directory.CreateDirectory(LogDirectory);
                 if (!_cleanedThisSession)
                 {
@@ -141,8 +173,6 @@ public static class LoggingService
 
                 RotateIfNeeded();
 
-                var profileText = profile is null ? string.Empty : " " + ProfileContext(profile);
-                var line = $"{DateTimeOffset.Now:O} [{level}] {Safe(eventName)} {Redact(Safe(message))}{profileText}";
                 File.AppendAllText(CurrentLogPath, line + Environment.NewLine, Encoding.UTF8);
             }
             catch

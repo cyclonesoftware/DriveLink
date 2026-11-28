@@ -11,7 +11,7 @@ public sealed class ConnectionTestService
     public async Task<ConnectionTestResult> TestAsync(ConnectionProfile profile)
     {
         var steps = new List<ConnectionTestStep>();
-        string? trustedFingerprint = NormalizeHostKeyFingerprint(profile.HostKeyFingerprint);
+        string? trustedFingerprint = HostKeyPolicy.NormalizeFingerprint(profile.HostKeyFingerprint);
         string? receivedFingerprint = null;
         string? hostKeyError = null;
 
@@ -49,17 +49,9 @@ public sealed class ConnectionTestService
                 };
                 client.HostKeyReceived += (_, e) =>
                 {
-                    receivedFingerprint = NormalizeHostKeyFingerprint(e.FingerPrintSHA256);
-                    if (string.IsNullOrWhiteSpace(trustedFingerprint))
-                    {
-                        e.CanTrust = true;
-                        return;
-                    }
-
-                    e.CanTrust = string.Equals(
-                        trustedFingerprint,
-                        receivedFingerprint,
-                        StringComparison.Ordinal);
+                    var decision = HostKeyPolicy.Evaluate(trustedFingerprint, e.FingerPrintSHA256);
+                    receivedFingerprint = decision.PresentedFingerprint;
+                    e.CanTrust = decision.CanTrust;
 
                     if (!e.CanTrust)
                     {
@@ -302,16 +294,6 @@ public sealed class ConnectionTestService
         return remotePath.Trim();
     }
 
-    private static string? NormalizeHostKeyFingerprint(string? fingerprint)
-    {
-        if (string.IsNullOrWhiteSpace(fingerprint)) return null;
-
-        var value = fingerprint.Trim();
-        if (value.StartsWith("SHA256:", StringComparison.OrdinalIgnoreCase))
-            value = value["SHA256:".Length..];
-
-        return "SHA256:" + value.Trim().TrimEnd('=');
-    }
 }
 
 public sealed class ConnectionTestResult

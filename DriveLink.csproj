@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
@@ -15,13 +15,22 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="tests\**\*" />
+    <EmbeddedResource Remove="tests\**\*" />
+    <Resource Remove="tests\**\*" />
+    <Page Remove="tests\**\*" />
+    <None Remove="tests\**\*" />
+    <Content Remove="tests\**\*" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Remove="System.Drawing" />
     <Using Remove="System.Windows.Forms" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
-    <PackageReference Include="SSH.NET" Version="2025.1.0" />
+    <PackageReference Include="SSH.NET" Version="2026.0.0" />
     <PackageReference Include="winfsp.net" Version="2.1.25156" />
     <PackageReference Include="System.Text.Json" Version="10.0.3" />
   </ItemGroup>

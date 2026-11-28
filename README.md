@@ -22,7 +22,7 @@ DriveLink sits in your system tray and lets you connect to any SFTP server as a 
 
 ## Requirements
 
-- Windows 10 or 11 (64-bit)
+- Windows x64 edition/version supported by [.NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md); the deployed customer estate still needs verification
 - [WinFsp](https://winfsp.dev/) — free, open-source kernel driver that powers drive mounting
 
 ---
@@ -41,9 +41,14 @@ This repository contains source code only. Two options:
 
 ## Build from source
 
+The partial PowerShell check also runs isolated importer/key/host-identity tests
+and a narrow current SSH.NET dependency audit. See
+[security behavior and verification limits](docs/sshnet-security.md). It remains
+nonzero while existing style and other required adoption gaps are open.
+
 ### Prerequisites
 
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+- [.NET 10 SDK 10.0.403](https://dotnet.microsoft.com/download/dotnet/10.0), matching `global.json`; see [repository-local SDK setup](docs/plans/net10-migration.md#using-the-verified-local-sdk)
 - [WinFsp](https://winfsp.dev/) installed on the build machine
 
 ### Publish
@@ -52,7 +57,7 @@ This repository contains source code only. Two options:
 dotnet publish DriveLink.csproj -c Release -r win-x64 --self-contained -o publish\
 ```
 
-The output at `publish\DriveLink.exe` is self-contained and runs on any Windows 10/11 x64 machine that has WinFsp installed.
+The output at `publish\DriveLink.exe` is self-contained for Windows x64 and requires WinFsp. Verify the supported Windows edition/version and WinFsp/native behavior in a disposable environment before deployment; a successful build does not establish that compatibility.
 
 ### Run directly
 

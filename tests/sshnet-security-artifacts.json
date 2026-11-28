@@ -1,0 +1,58 @@
+[
+  {
+    "Path": "scripts\\test-sshnet-security.ps1",
+    "SHA256": "C64CC3786246ACB682B18CA1ADC144EE4F7DA32E9577B8C801335D49C14D42E1"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\SshNetSecurityTests.cs",
+    "SHA256": "BE046B0D0B8E0095C6BB9847D4B9689D66C6E0BA045401CD66C2CCDDCD6DCF89"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\DriveLink.Import.Tests.csproj",
+    "SHA256": "09A01680FF336420124ED6D27BA76DF1D64334DEBA3644B75E6D07BD01A31D8B"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\SshfsWinManagerImportTests.cs",
+    "SHA256": "411722579C319E40375666AB1EF1F8FFD07C7DC257EC3D033BD117CEEC74E325"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\Fixtures\\SshNet\\Key.OPENSSH.RSA.Encrypted.txt",
+    "SHA256": "5A8D1707559CF78D7DB2A85C2B35F72A793D720864E455AA53F6F94D047709F3"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\Fixtures\\SshNet\\Key.OPENSSH.RSA.txt",
+    "SHA256": "3A384AF6C0CA71CEEE706E1ECA076B492A382E0D20BE6D42BA320FFB195D1418"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\Fixtures\\SshNet\\Key.PuTTY2.RSA.Encrypted.12345.ppk",
+    "SHA256": "125B07915A1B489046033C5A4C486FC87234A1BF77CA5601FF127F269C1850EC"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\Fixtures\\SshNet\\Key.PuTTY2.RSA.ppk",
+    "SHA256": "FFCA38E05DDF759E29AF3A43FD43B8E7328DA8EFB86649D1870F6DEAA0DF9513"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\Fixtures\\SshNet\\Key.PuTTY3.RSA.Encrypted.Argon2id.12345.ppk",
+    "SHA256": "8544961B697C2D40F93F2E8A64058C9F907B134A2248DE05BD95B5BBE1B735E0"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\Fixtures\\SshNet\\Key.PuTTY3.RSA.ppk",
+    "SHA256": "6A4FF79774EE2702FCA0E4F887653D8404F639EE003AD96B5E2A4A0385288391"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\Fixtures\\SshNet\\Key.RSA.Encrypted.Aes.256.CBC.12345.txt",
+    "SHA256": "173095344F9E4DD132BB257036B9C937529AB010645B86DB6C4F459409264FA4"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\Fixtures\\SshNet\\Key.RSA.txt",
+    "SHA256": "975FD231DF9031A1D8BA1EC6BE42380E31E10FF8462F4084342509AD85912E13"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\Fixtures\\SshNet\\README.md",
+    "SHA256": "A5FA798C238D2E2651EF4E18AE48A1373140412DB2CB4A3AF4F10878D05B86A9"
+  },
+  {
+    "Path": "tests\\DriveLink.Import.Tests\\Fixtures\\SshNet\\SSH.NET-LICENSE.txt",
+    "SHA256": "84C79A38515DE2833A7C353395E04056C0CBD77545D450FE216D569E1570B78E"
+  }
+]
