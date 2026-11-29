@@ -5,7 +5,10 @@ This is not a complete threat model, security audit or accepted risk disposition
 Requirements below were agreed when the person replied "Proceed" to version 1 of
 the linked [specification](specs/sshnet-security-remediation.md) on 2026-11-06.
 Local implementation and selected checks have run; see [execution evidence](evidence/sshnet-security-remediation.md).
-Fresh review and the person's finding-closure decision remain pending.
+On 2026-11-28 the person directing the work closed both findings with the words
+"SSH.NET findings are closed." That closure covers GHSA-mggc-4xg6-vcxf and
+GHSA-q939-rpr3-3284 only. Live SSH, WinFsp mounting, and broader security scans
+remain open.
 
 ## Assets, boundaries and baseline observations
 
@@ -49,9 +52,10 @@ not a waiver, proof of complete reachability, or remediation closure.
 
 The person selected isolated checks with live verification deferred, and coverage
 of all documented key formats and agreed to the full v1 criteria with "Proceed".
-Independent acceptance and local implementation/check evidence now exist; human closure remains pending. The person directing this chat
-stated "I will review this security increment" on 2026-11-06 and will provide human
-security review and the closure decision. Neither agreement closes any finding.
+Independent acceptance and local implementation/check evidence now exist. The person directing this chat
+stated "I will review this security increment" on 2026-11-06. Neither the "Proceed"
+nor that review promise closed a finding on that date. The person closed both
+advisories on 2026-11-28, as recorded in the current disposition below.
 Historical plans under the
 enterprise .agents/completed directory supply context only.
 
@@ -62,5 +66,7 @@ BouncyCastle dependency is 2.7.0. The narrow fresh-feed gate and isolated 54-cas
 suite pass, with 21 audit/wiring fixtures. The observed feed reports neither known
 advisory applicable and no high/critical subtree findings. This is local evidence,
 not a complete security assessment, deployment claim or agent finding closure.
-See [current behavior and limits](sshnet-security.md). Both findings remain pending
-the person's review; live handshake/mounting and broader security checks stay gaps.
+See [current behavior and limits](sshnet-security.md). On 2026-11-28 the person
+closed GHSA-mggc-4xg6-vcxf and GHSA-q939-rpr3-3284. Live handshake/mounting and
+broader security checks stay gaps. The narrow gate still fails if either advisory
+applies again, or if a new high or critical SSH.NET subtree finding appears.

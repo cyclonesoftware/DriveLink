@@ -16,7 +16,7 @@
 | S1 | Independent acceptance defines audit success/refusal and offline key/identity contracts, AC-1 to AC-6 | none | /root/sshnet_acceptance | Verified: [frozen handoff](../../tests/sshnet-security-handoff.md), 54-case baseline 44 pass/10 fail; PowerShell baseline 4/3 fail |
 | S2 | Patched resolved SSH.NET and narrow fail-closed audit run from the portable PowerShell check, AC-1/2 | S1 | /root/sshnet_implementation | Locally verified: 21/21 and current source/graph audit pass; [evidence](../evidence/sshnet-security-remediation.md) |
 | S3 | Offline production identity decisions and supported-key loading retain safe success/refusal behavior, AC-3/4/5 | S1, S2 | /root/sshnet_implementation | Locally verified: actual 54/54 including offline policy/key/capture cases; actual callback/handshake execution remains deferred |
-| S4 | Combined checks and records describe actual delivery and untested boundaries, AC-6 and all combined | S2, S3 | implementation, then fresh read-only review; person closes findings | Combined checks executed, expected full aggregate red; fresh review and human closure pending |
+| S4 | Combined checks and records describe actual delivery and untested boundaries, AC-6 and all combined | S2, S3 | implementation, then fresh read-only review; person closes findings | Combined checks executed, expected full aggregate red. On 2026-11-28 the person closed GHSA-mggc-4xg6-vcxf and GHSA-q939-rpr3-3284 |
 
 One writer at a time in the shared checkout; no concurrent implementation/test
 writers. The spec directs separate acceptance and fresh implementation contexts.
@@ -79,6 +79,6 @@ records and spec trace to observed behavior; preserve historic evidence.
 The review run verified the integrated checks before the final audit adjustment.
 The final audit explicitly restores both projects, and the enterprise rerun verified
 the adjustment. See the [execution evidence](../evidence/sshnet-security-remediation.md).
-Next: the person reviews the exact change and decides finding closure. No commits/pushes,
-signing, installer publishing, production credentials, live SFTP/WinFsp, customer
-Windows proof or deployment is included. These remain explicit gaps.
+On 2026-11-28 the person closed GHSA-mggc-4xg6-vcxf and GHSA-q939-rpr3-3284.
+No commits/pushes, signing, installer publishing, production credentials, live
+SFTP/WinFsp, customer Windows proof or deployment is included. Those remain gaps.

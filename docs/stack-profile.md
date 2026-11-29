@@ -34,7 +34,7 @@ changes presented as tests or tooling.
 | Integration | Real WinFsp/SFTP with disposable server and isolated storage | Enterprise working tree has conformance harness; standalone coverage and execution pending |
 | Architecture | Tests for declared dependency directions, cycles and shared rules | Contracts and enforcement need definition |
 | Maintainability | Explicit CA1502 complexity rule, size and duplication checks | Measure first; thresholds and duplication-tool selection pending |
-| Security | Narrow SSH.NET/subtree audit plus proposed broader secret/static/dependency scans | Current official feed/graph gate and isolated refusal tests exercised; broader tool selection/coverage and human closure pending |
+| Security | Narrow SSH.NET/subtree audit plus proposed broader secret/static/dependency scans | Current official feed/graph gate and isolated refusal tests exercised. Person closed GHSA-mggc-4xg6-vcxf and GHSA-q939-rpr3-3284 on 2026-11-28. Broader tool selection and coverage remain open |
 | Documentation | Instruction budgets, link/example checks, meaningful contract review | Checks pending |
 | Changelog/review | Change-linked notes; person reviewing exact revision | CI/review enforcement not established |
 
@@ -42,8 +42,8 @@ References: [SDK analysis](https://learn.microsoft.com/en-us/dotnet/fundamentals
 [format verification](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-format),
 [CA1502](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1502),
 [NuGet auditing](https://learn.microsoft.com/en-us/nuget/concepts/auditing-packages).
-The person authorized the .NET 10 compatibility increment on 2026-11-06;
-[ADR 0001](adr/0001-use-dotnet-10-for-the-supported-desktop-baseline.md) remains Proposed.
+The person authorized the .NET 10 compatibility increment on 2026-11-06.
+[ADR 0001](adr/0001-use-dotnet-10-for-the-supported-desktop-baseline.md) was Accepted on 2026-11-28. Acceptance freezes the baseline choice. It does not prove mounting, installer lifecycle, or the deployed Windows estate.
 See [migration evidence](evidence/0001-dotnet-10-baseline.md) and
 [local SDK setup](plans/net10-migration.md#using-the-verified-local-sdk).
 Publishing, native WinFsp, UI/DPAPI, supported customer Windows and release readiness
@@ -56,8 +56,9 @@ The check first invokes `scripts/check-sshnet-security.ps1`, preserving its fail
 and continuing remaining stages. It restores app/test graphs, observes current
 official advisory data and leaves raw per-run evidence under ignored scratch.
 The 21 synthetic audit contracts run separately from the enterprise command.
-Only SSH.NET and its dependency subtree are covered; this does not fill broader
-security/freshness/runtime gaps or supply a human closure decision.
+Only SSH.NET and its dependency subtree are covered. The person closed the two
+known advisories on 2026-11-28. This does not fill broader security, freshness,
+or runtime gaps.
 
 From the application repository root (implemented partial runner):
 

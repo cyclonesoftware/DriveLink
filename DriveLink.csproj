@@ -12,6 +12,8 @@
     <ApplicationIcon>Resources\app-icon-blue.ico</ApplicationIcon>
     <Version>2026.06.26</Version>
 	<RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Packaging and deployment assets live beside the app; keep them out of its build. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Installer\**;deploy\**;publish\**;.dotnet-home\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

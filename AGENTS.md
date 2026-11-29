@@ -27,13 +27,16 @@ graphs with the reviewed SDK, fetches current official NuGet vulnerability data,
 and fails on unavailable/malformed evidence, a mismatched SSH.NET 2026.0.0, the
 two known advisories, or high/critical findings in its dependency subtree. Raw
 per-run graphs/feed/responses remain in ignored `.dotnet-home/sshnet-security/`.
-This narrow gate is not a complete security scan; human finding closure is pending.
+This narrow gate is not a complete security scan. On 2026-11-28 the person closed
+GHSA-mggc-4xg6-vcxf and GHSA-q939-rpr3-3284. Broader security coverage remains open.
 The 54 importer/security tests use explicit synthetic disposable files and scoped
 redacted log capture; they do not exercise
 mounting, UI, registry/default AppData configuration, DPAPI or live SFTP.
-The enterprise check also runs `scripts/test-application-test-runner.ps1` as
-synthetic runner acceptance; it is separate from application coverage and does
-not recurse through the application check.
+The check also runs the synthetic acceptance fixtures
+(`scripts/test-application-test-runner.ps1`, `test-csharp-style.ps1`,
+`test-sshnet-security.ps1`, `test-net10-migration.ps1`), parses the installer,
+ADMX/ADML and `deploy/system.template.json` for XML/JSON syntax, and builds the
+conformance harness without running it. These are separate from application coverage.
 Report exact commands/results, skipped checks and remaining verification limits.
 
 ## Workflow and authority
@@ -76,12 +79,11 @@ fingerprint normalization and mismatch refusal on every connection path.
 
 ## Repository boundary and licensing
 
-This app may be checked out standalone or as an enterprise submodule. Keep source,
-application conventions and portable checks here; do not require a parent checkout
-for application guidance or a standalone build. In an enterprise checkout, commit
-application work here only when authorized, then update the parent pointer under
-separately applicable commit authorization.
-Do not commit `bin/`, `obj/`, `publish/` or generated build output.
+This single repository holds the app, the WiX installer (`Installer/`), deployment
+assets (`deploy/`: ADMX/ADML, `system.template.json`, deployment guide) and the
+conformance harness (`tests/DriveLink.Conformance/`). There is no parent checkout.
+Do not commit `bin/`, `obj/`, `publish/`, the downloaded `Installer/winfsp-*.msi`
+or other generated build output.
 
-The license is PolyForm Perimeter 1.0.0: source-available and noncompete, not MIT
-or OSI open source.
+The license is MIT (Copyright (c) 2026 Node804). Releases through 2026.06.26 were
+PolyForm Perimeter 1.0.0. Keep THIRD-PARTY-NOTICES.md current when dependencies change.

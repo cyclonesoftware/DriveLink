@@ -18,9 +18,9 @@ public static class Branding
     public const string Description       = "SFTP drive mounting for Windows via WinFsp and SSH.NET.";
 
     // ── URLs ─────────────────────────────────────────────────────────
-    public const string SponsorUrl        = "https://github.com/cyclonesoftware/DriveLink";
-    public const string WhiteLabelUrl     = "https://drivelink.cyclonesoftwaresolutions.com";
-    public const string AppUrl            = "https://drivelink.cyclonesoftwaresolutions.com";
+    public const string SponsorUrl        = "https://github.com/node804/DriveLink";
+    public const string WhiteLabelUrl     = "https://github.com/node804/DriveLink/issues";
+    public const string AppUrl            = "https://github.com/node804/DriveLink";
 
     // ── Registry paths (derived from AppName) ─────────────────────────
     public const string RegistryPolicies  = @"SOFTWARE\Policies\" + AppName;
@@ -33,8 +33,8 @@ public static class Branding
     // ── About dialog — "Get Involved" panel ──────────────────────────
     // Shown only when AppName has not been overridden by a custom brand.
     public const string GetInvolvedText   = "Like " + AppName + "? Get Involved.";
-    public const string SponsorLabel      = "Sponsor on GitHub";
-    public const string SponsorDesc       = "Support ongoing development with a monthly contribution";
-    public const string WhiteLabelLabel   = "Custom branded deployment";
-    public const string WhiteLabelDesc    = "Get a branded installer and GPO templates for your organisation";
+    public const string SponsorLabel      = "Source code on GitHub";
+    public const string SponsorDesc       = "DriveLink is free and open source under the MIT License";
+    public const string WhiteLabelLabel   = "Report an issue";
+    public const string WhiteLabelDesc    = "Bug reports and feature requests are welcome";
 }

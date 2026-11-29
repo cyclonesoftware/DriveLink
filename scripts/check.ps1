@@ -23,7 +23,7 @@ function Invoke-Stage {
 $previousCliHome = $env:DOTNET_CLI_HOME
 Push-Location $root
 try {
-    # Keep CLI scratch in this checkout, including when invoked by a parent.
+    # Keep CLI scratch in this checkout.
     $env:DOTNET_CLI_HOME = Join-Path $root '.dotnet-home'
     Write-Host 'DriveLink partial application check; missing required stages exit nonzero.'
     Invoke-Stage 'SSH.NET dependency audit (narrow, current advisory evidence)' {
@@ -45,7 +45,34 @@ try {
         & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'check-csharp-style.ps1') | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "C# style check failed with exit code $LASTEXITCODE" }
     }
+    foreach ($fixture in @(
+            @{ Name = 'Application test runner acceptance fixtures (not application coverage)'; File = 'test-application-test-runner.ps1' },
+            @{ Name = 'C# style acceptance fixtures (not application coverage)'; File = 'test-csharp-style.ps1' },
+            @{ Name = 'SSH.NET security acceptance fixtures (not live transport coverage)'; File = 'test-sshnet-security.ps1' },
+            @{ Name = '.NET 10 migration acceptance fixtures (static metadata)'; File = 'test-net10-migration.ps1' })) {
+        Invoke-Stage $fixture.Name {
+            & pwsh -NoProfile -File (Join-Path $PSScriptRoot $fixture.File) | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "$($fixture.File) failed with exit code $LASTEXITCODE" }
+        }
+    }
+    Invoke-Stage 'Packaging and deployment XML and JSON syntax (not schemas or policy semantics)' {
+        $xmlFiles = @('Installer/DriveLink.Installer.wixproj', 'Installer/DriveLink.Bundle.wixproj',
+            'Installer/Package.wxs', 'Installer/Bundle.wxs', 'Installer/Branding.wxl',
+            'deploy/ADMX/DriveLink.admx', 'deploy/ADMX/en-US/DriveLink.adml',
+            'tests/DriveLink.Conformance/DriveLink.Conformance.csproj')
+        foreach ($file in $xmlFiles) {
+            $null = [xml](Get-Content -LiteralPath $file -Raw)
+        }
+        $null = Get-Content -LiteralPath 'deploy/system.template.json' -Raw | ConvertFrom-Json
+        Write-Host "Parsed $($xmlFiles.Count) XML files and 1 JSON file."
+    }
+    Invoke-Stage 'Conformance harness build (not test execution)' {
+        Write-Host '> dotnet build tests/DriveLink.Conformance/DriveLink.Conformance.csproj -c Release'
+        & dotnet build tests/DriveLink.Conformance/DriveLink.Conformance.csproj -c Release | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Conformance harness build failed with exit code $LASTEXITCODE" }
+    }
     $gaps = @(
+        'MSI/bundle builds and disposable install/upgrade/uninstall verification are not run by this check',
         'XAML/PowerShell format and lint, C# naming and broader style/analyzer enforcement are unavailable',
         'Architecture contracts and enforcement are unavailable',
         'Maintainability complexity, size and duplication enforcement is unavailable',

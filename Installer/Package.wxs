@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package
+      Name="$(var.AppName)"
+      Manufacturer="$(var.AppName)"
+      Version="26.6.26"
+      Language="1033"
+      Compressed="yes"
+      Scope="perMachine"
+      UpgradeCode="e9fe4a0a-218f-4325-8c02-eda69491872a">
+
+    <Icon Id="ProductIcon" SourceFile="..\Resources\app-icon-blue.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="ProductIcon"/>
+    <Property Id="ARPHELPLINK" Value="$(var.AppUrl)"/>
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="$(var.AppName)"/>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="STARTMENUFOLDER" Name="$(var.AppName)"/>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="$(var.AppName)" Level="1">
+      <ComponentGroupRef Id="AppFiles"/>
+      <ComponentRef Id="BrandingRegistryScaffold"/>
+      <ComponentRef Id="StartMenuShortcut"/>
+    </Feature>
+
+    <Component Id="BrandingRegistryScaffold" Directory="INSTALLFOLDER" Guid="*">
+      <RegistryKey Root="HKLM" Key="SOFTWARE\DriveLink">
+        <RegistryValue Name="AppName" Value="$(var.AppName)" Type="string" KeyPath="yes"/>
+        <RegistryValue Name="SupportUrl" Value="$(var.AppUrl)" Type="string"/>
+      </RegistryKey>
+    </Component>
+
+    <Component Id="StartMenuShortcut" Directory="STARTMENUFOLDER" Guid="*">
+      <Shortcut Id="AppShortcut"
+                Name="$(var.AppName)"
+                Target="[INSTALLFOLDER]DriveLink.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="ProductIcon"/>
+      <RemoveFolder Id="RemoveStartMenuFolder" Directory="STARTMENUFOLDER" On="uninstall"/>
+      <RegistryValue Root="HKCU" Key="SOFTWARE\$(var.AppName)\Installer" Name="Shortcut" Value="1" Type="integer" KeyPath="yes"/>
+    </Component>
+
+    <ui:WixUI Id="WixUI_Minimal"/>
+  </Package>
+</Wix>

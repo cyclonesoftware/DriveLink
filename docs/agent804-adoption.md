@@ -228,8 +228,8 @@ commands/logs, first failure, fresh reports, changed dependency/runtime resoluti
 NU1510 and remaining SSH.NET advisories. No ordinary app launch, production data,
 native WinFsp/mounting, installer publishing or deployment was exercised. Broader
 security/style/architecture/maintainability/locks/CI and deployed Windows evidence
-remain gaps. ADR 0001 stays Proposed; its full platform/runtime consequences are
-not validated by build/importer success. Next proposed increment is a scoped
+remain gaps. On 2026-11-06 ADR 0001 was still Proposed; its full platform/runtime consequences are
+not validated by build/importer success. On 2026-11-28 the person approved that version and its status is Accepted. Next proposed increment is a scoped
 SSH.NET security finding review/remediation, requiring its own agreement.
 
 ## SSH.NET remediation specification in discovery
@@ -271,6 +271,7 @@ and the [plan](plans/sshnet-security-remediation.md) distinguish observed feed/g
 actual tests, first failures and unexecuted boundaries. NuGet audit sources are
 observed anew each run; upstream freshness is not guaranteed by an old publication
 timestamp. NU1510, xUnit analyzer warnings and Hugo's warning remain visible.
-Fresh read-only review and the person's finding-closure decision remain pending.
-No live handshake/SFTP/WinFsp, installer publishing, deployment, commits, overall
+On 2026-11-06 fresh review and finding closure were still pending. On 2026-11-28
+the person closed GHSA-mggc-4xg6-vcxf and GHSA-q939-rpr3-3284. No live
+handshake/SFTP/WinFsp, installer publishing, deployment, commits, overall
 level or full security verification is claimed. The Stop hook remains deferred.

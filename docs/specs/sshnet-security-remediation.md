@@ -2,9 +2,9 @@
 
 - **Size:** Large: a bounded dependency change in authentication, server identity and file transport, with security refusal tests.
 - **Zone:** Treat as red for this change. No maintained risk-zone map was found; this is a scoped classification, not a repository-wide assessment.
-- **ADRs:** 0001 (.NET 10 baseline, still Proposed; its implementation was separately authorized). No new architecture decision is proposed.
+- **ADRs:** 0001 (.NET 10 baseline, Accepted 2026-11-28; its implementation was separately authorized). No new architecture decision is proposed.
 - **Security requirements:** [SSHNET-SEC-1 to SSHNET-SEC-5, revision 1](../security.md).
-- **Status:** Agreed, version 1, 2026-11-06. Scoped local implementation/verification recorded; fresh review and human closure pending.
+- **Status:** Agreed, version 1, 2026-11-06. Scoped local implementation/verification recorded. On 2026-11-28 the person closed GHSA-mggc-4xg6-vcxf and GHSA-q939-rpr3-3284.
 - **Agreed choices:** The person selected isolated checks with live verification remaining a gap, and coverage of PEM, OpenSSH and PuTTY PPK v2/v3, in this chat.
 - **Human security reviewer:** The person directing this chat, who stated "I will review this security increment" on 2026-11-06. This is review ownership, not finding closure.
 - **Criteria agreement:** The person replied "Proceed" on 2026-11-06 to the explicit request to agree to v1, including the audit gate and isolated security tests. This authorizes the scoped work, not finding closure or release actions.
@@ -133,7 +133,7 @@ direct API and are addressed here through the patched package and exposure revie
 
 | Requirement | Criteria | Tests / implementation / evidence |
 |---|---|---|
-| SSHNET-SEC-1 r1 | AC-1, AC-2 | 21 audit/wiring fixtures and actual current feed/graph audit; [execution evidence](../evidence/sshnet-security-remediation.md); human closure pending |
+| SSHNET-SEC-1 r1 | AC-1, AC-2 | 21 audit/wiring fixtures and actual current feed/graph audit; [execution evidence](../evidence/sshnet-security-remediation.md); person closed both advisories on 2026-11-28 |
 | SSHNET-SEC-2 r1 | AC-3 | SshNetSecurityTests identity decisions plus source wiring acceptance; actual handshake deferred |
 | SSHNET-SEC-3 r1 | AC-4, AC-5 | SshNetSecurityTests key/refusal matrix; minimal CryptographicException mapping fix |
 | SSHNET-SEC-4 r1 | AC-5 | SshNetSecurityTests three actual logger capture/redaction cases; no default AppData logging invoked |
@@ -145,7 +145,9 @@ Use the [bounded plan](../plans/sshnet-security-remediation.md) to give a
 separate acceptance context this spec, security requirements, exact dirty baseline
 and existing frozen artifacts. That context writes/runs tests before a fresh
 implementation context receives the exact handoff. Only this agreed scope is
-authorized; commits, deployment, live verification and closure remain separate.
+authorized; commits, deployment, and live verification remain separate. The
+2026-11-06 "Proceed" did not close the findings. The person closed both advisories
+on 2026-11-28.
 
 Local delivery now has [execution evidence](../evidence/sshnet-security-remediation.md)
 and a reconciled [current behavior contract](../sshnet-security.md). Historical

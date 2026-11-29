@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Bundle
+      Name="$(var.AppName)"
+      Version="26.6.26"
+      Manufacturer="$(var.AppName)"
+      UpgradeCode="6e7f3bf1-3395-49f6-8965-2ec2ef8d31da"
+      IconSourceFile="..\Resources\app-icon-blue.ico">
+
+    <BootstrapperApplication>
+      <bal:WixStandardBootstrapperApplication
+          Theme="hyperlinkSidebarLicense"
+          LicenseUrl="$(var.AppUrl)"
+          LocalizationFile="Branding.wxl"
+          SuppressOptionsUI="yes"
+          SuppressRepair="yes" />
+    </BootstrapperApplication>
+
+    <util:RegistrySearch
+        Id="WinFspSearch32"
+        Variable="WinFspInstalled"
+        Root="HKLM"
+        Key="SOFTWARE\WOW6432Node\WinFsp"
+        Value="InstallDir"
+        Result="exists" />
+    <util:RegistrySearch
+        Id="WinFspSearch64"
+        Variable="WinFspInstalled"
+        Root="HKLM"
+        Key="SOFTWARE\WinFsp"
+        Value="InstallDir"
+        Result="exists"
+        Condition="NOT WinFspInstalled" />
+
+    <Chain>
+      <MsiPackage
+          Id="WinFsp"
+          SourceFile="winfsp-2.1.25156.msi"
+          InstallCondition="NOT WinFspInstalled"
+          Permanent="yes"
+          Vital="yes"
+          Compressed="yes" />
+
+      <MsiPackage
+          Id="DriveLink"
+          SourceFile="bin\Release\en-us\DriveLink.Installer.msi"
+          Vital="yes"
+          Compressed="yes" />
+    </Chain>
+  </Bundle>
+</Wix>

@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DriveLink Group Policy Administrative Template — English (United States)
+  Language resource file for DriveLink.admx
+
+  To add a new language, copy this file to a new language subfolder
+  (e.g. de-DE\DriveLink.adml) and translate the string values.
+  Do not change the string IDs — they must match DriveLink.admx exactly.
+-->
+<policyDefinitionResources
+    xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    revision="1.0"
+    schemaVersion="1.0">
+
+  <displayName>DriveLink</displayName>
+  <description>Group Policy settings for DriveLink SFTP drive mapper.</description>
+
+  <resources>
+    <stringTable>
+
+      <!-- ── Supported-on ─────────────────────────────────────────── -->
+      <string id="SUPPORTED_WIN10">Windows 10 and later</string>
+
+      <!-- ── Category names ───────────────────────────────────────── -->
+      <string id="Cat_DriveLink">DriveLink</string>
+      <string id="Cat_Branding">Branding</string>
+      <string id="Cat_Connections">Connections</string>
+
+      <!-- ── Branding: Application display name ────────────────────── -->
+      <string id="AppName_Name">Application display name</string>
+      <string id="AppName_Explain">
+Sets the name shown in the window title bar, system-tray tooltip, and
+Help → About dialog heading.
+
+If this policy is enabled, enter the desired name in the text box.
+Example: "Contoso Drive Mapper"
+
+If this policy is disabled or not configured, the application reads the
+name from the installer-scaffolded registry value:
+  HKLM\SOFTWARE\DriveLink\AppName  (default: "DriveLink")
+
+Registry value written when enabled:
+  HKLM\SOFTWARE\Policies\DriveLink\AppName  (REG_SZ)
+      </string>
+
+      <!-- ── Branding: About text ───────────────────────────────────── -->
+      <string id="AboutText_Name">About dialog text</string>
+      <string id="AboutText_Explain">
+Sets the body paragraph displayed in the Help → About dialog.
+
+Use this to describe the application to end users, reference your
+internal support team, or include an internal policy notice.
+Example: "SFTP drive mapping provided by the IT Infrastructure team.
+Contact the Help Desk for assistance."
+
+If this policy is disabled or not configured, the application uses a
+brief built-in description or the value from
+  HKLM\SOFTWARE\DriveLink\AboutText
+
+Registry value written when enabled:
+  HKLM\SOFTWARE\Policies\DriveLink\AboutText  (REG_SZ, max 512 characters)
+      </string>
+
+      <!-- ── Branding: Support URL ──────────────────────────────────── -->
+      <string id="SupportUrl_Name">Support URL</string>
+      <string id="SupportUrl_Explain">
+Sets a clickable hyperlink displayed in the Help → About dialog under
+a "SUPPORT" label.  Must be a valid http:// or https:// URL.
+
+Example: "https://helpdesk.contoso.com"
+
+If this policy is disabled or not configured, the support link is hidden
+unless a value is present in HKLM\SOFTWARE\DriveLink\SupportUrl.
+
+Registry value written when enabled:
+  HKLM\SOFTWARE\Policies\DriveLink\SupportUrl  (REG_SZ)
+      </string>
+
+      <!-- ── Branding: Application icon path ───────────────────────── -->
+      <string id="AppIcon_Name">Application icon path</string>
+      <string id="AppIcon_Explain">
+Sets an absolute file-system path to a .ico file used as the
+system-tray icon and window icon.  The file must be readable by all
+users on the machine (e.g. stored under %ProgramFiles% or %ProgramData%).
+
+Example: "C:\Program Files\DriveLink\contoso.ico"
+
+If this policy is disabled, not configured, or the file cannot be read,
+the application falls back to its built-in icon.
+
+Registry value written when enabled:
+  HKLM\SOFTWARE\Policies\DriveLink\AppIcon  (REG_SZ)
+      </string>
+
+      <!-- ── Connections: Allow drive-letter override ───────────────── -->
+      <string id="AllowDriveLetterOverride_Name">Allow users to change drive letter assignment</string>
+      <string id="AllowDriveLetterOverride_Explain">
+Controls whether end users may reassign the drive letter of a system
+connection that has its per-connection AllowDriveLetterOverride flag set.
+
+Enabled  — users can choose their own drive letter in the application UI.
+Disabled — the drive-letter field is read-only; users cannot change it.
+Not configured — the setting is read from the IT-managed configuration
+                 file (%ProgramData%\DriveLink\system.json,
+                 key: allowUserDriveLetterOverride, default: true).
+
+Note: this is a global flag.  Individual connections can also restrict
+drive-letter changes via their own AllowDriveLetterOverride registry
+value (HKLM\SOFTWARE\DriveLink\Connections\{id}\AllowDriveLetterOverride).
+A connection-level restriction cannot be overridden by this policy.
+
+Registry value written when enabled or disabled:
+  HKLM\SOFTWARE\Policies\DriveLink\AllowUserDriveLetterOverride  (REG_DWORD)
+  1 = users may change drive letter
+  0 = drive letter is locked
+      </string>
+
+      <!-- ── Connections: Hide Linux dot-files ───────────────────────── -->
+      <string id="HideDotFiles_Name">Hide Linux dot-files on mounted drives</string>
+      <string id="HideDotFiles_Explain">
+Controls whether files and directories whose name starts with a period (.)
+are visible on mounted SFTP drives.
+
+Linux uses a leading period to mark hidden configuration files such as
+.profile, .bashrc, .ssh/, and others.  When this policy is enabled those
+entries are filtered from directory listings and cannot be opened or
+created through the mounted drive letter.
+
+Enabled  — dot-files are hidden on all connections.
+Disabled — all files are visible (default Linux behaviour).
+Not configured — the setting is read from the IT-managed configuration
+                 file (%ProgramData%\DriveLink\system.json,
+                 key: hideDotFiles, default: false).
+
+This is an application-wide setting that applies to every mounted
+connection.  It cannot be overridden per-connection.
+
+Registry value written when enabled or disabled:
+  HKLM\SOFTWARE\Policies\DriveLink\HideDotFiles  (REG_DWORD)
+  1 = hide dot-files
+  0 = show all files
+      </string>
+
+      <!-- ── Connections: Remote configuration URL ──────────────────── -->
+      <string id="ConfigUrl_Name">Remote configuration URL</string>
+      <string id="ConfigUrl_Explain">
+Sets an HTTPS URL from which DriveLink downloads a remote system.json after startup.
+
+The remote file is fetched in the background — the app starts immediately from the
+local system.json and the connection list updates silently once the download completes.
+A brief "Syncing remote config…" indicator is shown in the connection list while the
+download is in progress.
+
+Merge behaviour:
+  • Remote connections with the same ID as a registry-deployed connection are ignored
+    (registry always takes priority).
+  • Remote connections replace local system.json connections with the same ID.
+  • Remote connections not present locally are appended to the connection list.
+  • The remote AllowUserDriveLetterOverride value is applied; this policy setting
+    (if also configured) re-applies afterwards and always takes final precedence.
+
+The URL must start with https://.  http:// URLs are silently rejected.
+
+On any error (network timeout, HTTP error, invalid JSON) the local config is kept
+without showing an error to the user.
+
+If this policy is not configured, the application checks:
+  1. HKLM\SOFTWARE\DriveLink\ConfigUrl  (registry preference)
+  2. The configUrl field in %ProgramData%\DriveLink\system.json  (bootstrap scenario)
+
+Registry value written when enabled:
+  HKLM\SOFTWARE\Policies\DriveLink\ConfigUrl  (REG_SZ)
+      </string>
+
+    </stringTable>
+
+    <!-- ── Presentation (UI layout for text-entry policies) ─────────── -->
+    <!--
+      Each <presentation> block maps to a policy by the same ID.
+      Text-box policies need a <textBox> element so GPMC renders an input field.
+      The boolean policy (AllowUserDriveLetterOverride) has no presentation block —
+      it renders as a plain Enabled / Disabled radio button.
+    -->
+    <presentationTable>
+
+      <presentation id="AppName">
+        <textBox refId="AppName_Value">
+          <label>Application name:</label>
+          <defaultValue>DriveLink</defaultValue>
+        </textBox>
+      </presentation>
+
+      <presentation id="AboutText">
+        <textBox refId="AboutText_Value">
+          <label>About text:</label>
+        </textBox>
+      </presentation>
+
+      <presentation id="SupportUrl">
+        <textBox refId="SupportUrl_Value">
+          <label>Support URL (https://):</label>
+        </textBox>
+      </presentation>
+
+      <presentation id="AppIcon">
+        <textBox refId="AppIcon_Value">
+          <label>Icon file path (.ico):</label>
+        </textBox>
+      </presentation>
+
+      <presentation id="ConfigUrl">
+        <textBox refId="ConfigUrl_Value">
+          <label>Configuration URL (https://):</label>
+        </textBox>
+      </presentation>
+
+    </presentationTable>
+
+  </resources>
+
+</policyDefinitionResources>

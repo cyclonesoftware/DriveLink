@@ -176,3 +176,11 @@ rerun exits 0, 18/18, raw `net10-migration/acceptance-final.txt`, artifacts
 C# hashes and seven frozen acceptance/handoff hashes remain unchanged. Final
 implementation file hashes are retained in ignored
 `.dotnet-home/net10-migration/implementation-manifest.json` for dirty-tree review.
+
+## 2026-11-28: owner acceptance
+
+The person directing the work wrote "0001 is approved." The ADR status is Accepted and its decision text is frozen. This entry does not re-run the 2026-11-06 commands. It relies on the compatibility evidence already recorded above: `net10.0-windows` for the application, importer tests, and harness; SDK pin 10.0.403; migration contracts 18/18; application build and 22 importer tests; enterprise XML/JSON, harness compilation, and Hugo build. Those aggregate checks exited 1 for existing style findings and required gaps.
+
+The 2026-11-06 statement that the ADR remained Proposed was true on that date. Later SSH.NET 2026.0.0 work is a separate record and is not part of this acceptance.
+
+Still not tested or accepted as release proof: ordinary app launch, UI, DPAPI, native WinFsp loading, live SFTP, installer publish/install/upgrade/uninstall, the deployed customer Windows estate, signing, and clean committed CI. Decision 5 still requires that estate confirmation before release. Build and importer success do not validate production readiness.

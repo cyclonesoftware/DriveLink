@@ -1,0 +1,24 @@
+{
+  "hideDotFiles": false,
+  "allowUserDriveLetterOverride": true,
+  "connections": [
+    {
+      "id": "example-server-1",
+      "displayName": "Production Server",
+      "host": "prod.corp.example.com",
+      "port": 22,
+      "hostKeyFingerprint": null,
+      "secretStorageMode": "Save",
+      "remotePath": "/",
+      "preferredDriveLetter": null,
+      "volumeLabel": "Production Server",
+      "allowDriveLetterOverride": true,
+      "readOnlyMount": false,
+      "cacheDurationSeconds": 15,
+      "connectionTimeoutSeconds": 15,
+      "operationTimeoutSeconds": 30,
+      "hideDotFilesOverride": null,
+      "autoConnect": false
+    }
+  ]
+}

@@ -155,3 +155,16 @@ App-relative raw evidence is in `.dotnet-home/sshnet-security/9c50ccd4c850418e87
 including `restore-DriveLink.txt` and `restore-DriveLink.Import.Tests.txt`.
 The enterprise log is `.dotnet-home/sshnet-remediation/enterprise-explicit-restore.txt`.
 The two findings await the developer's closure decision.
+
+## 2026-11-28: owner closure
+
+The person directing the work wrote "SSH.NET findings are closed." That closes
+GHSA-mggc-4xg6-vcxf (CVE-2026-85756) and GHSA-q939-rpr3-3284 (CVE-2026-48798)
+for this application. The 2026-11-06 statement that closure was still pending
+was true on that date. This entry does not re-run the audit.
+
+The closure rests on the evidence above: resolved SSH.NET 2026.0.0, no maintained
+`ScpClient` consumer, and a fresh-feed gate that reported neither advisory
+applicable and no high or critical SSH.NET subtree finding. It does not accept
+a later advisory, a live handshake, WinFsp mounting, or a broader security scan.
+The ordinary check still fails if either advisory applies again.

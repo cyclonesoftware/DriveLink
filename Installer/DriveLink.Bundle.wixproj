@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DriveLink Burn Bootstrapper — WiX v4 SDK-style project
+  Produces a single .exe that chains:
+    1. WinFsp MSI  (skipped silently if already installed)
+    2. DriveLink MSI
+
+  Prerequisites (one-time, per developer machine):
+    dotnet tool install -g wix
+    wix extension add WixToolset.Bal.wixext
+    wix extension add WixToolset.Util.wixext
+
+  WinFsp MSI:
+    The FetchWinFsp target downloads the unmodified upstream MSI on first build
+    and fails unless its SHA-256 matches WinFspMsiSha256. The file is git-ignored.
+    To upgrade WinFsp, change WinFspVersion, WinFspTag and WinFspMsiSha256 here,
+    the SourceFile in Bundle.wxs, and the winfsp.net package in DriveLink.csproj.
+
+  Build order (or let Visual Studio / MSBuild handle dependencies):
+    dotnet build Installer\DriveLink.Installer.wixproj -c Release
+    dotnet build Installer\DriveLink.Bundle.wixproj    -c Release
+
+  Output: Installer\bin\Release\DriveLink.Bundle.exe
+
+  Silent install:   DriveLink.Bundle.exe /install /quiet /norestart
+  Silent uninstall: DriveLink.Bundle.exe /uninstall /quiet /norestart
+-->
+<Project Sdk="WixToolset.Sdk/4.0.5">
+
+  <PropertyGroup>
+    <OutputType>Bundle</OutputType>
+    <!-- Same MSI-safe mapping as the package: app 2026.06.26 → 26.6.26. -->
+    <Version>26.6.26</Version>
+    <!-- Branding: override with -p:AppName="Client Name" -p:AppUrl="https://..." -->
+    <AppName Condition="'$(AppName)' == ''">DriveLink</AppName>
+    <AppUrl  Condition="'$(AppUrl)'  == ''">https://github.com/node804/DriveLink</AppUrl>
+    <DefineConstants>AppName=$(AppName);AppUrl=$(AppUrl)</DefineConstants>
+    <!-- Only compile Bundle.wxs; exclude Package.wxs which belongs to the MSI project -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Package.wxs</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!-- Unmodified upstream WinFsp installer, redistributed under the WinFsp FLOSS exception. -->
+  <PropertyGroup>
+    <WinFspVersion>2.1.25156</WinFspVersion>
+    <WinFspTag>v2.1</WinFspTag>
+    <WinFspMsiSha256>073A70E00F77423E34BED98B86E600DEF93393BA5822204FAC57A29324DB9F7A</WinFspMsiSha256>
+    <WinFspMsiPath>$(MSBuildThisFileDirectory)winfsp-$(WinFspVersion).msi</WinFspMsiPath>
+    <WinFspMsiUrl>https://github.com/winfsp/winfsp/releases/download/$(WinFspTag)/winfsp-$(WinFspVersion).msi</WinFspMsiUrl>
+  </PropertyGroup>
+
+  <Target Name="FetchWinFsp" BeforeTargets="BeforeBuild">
+    <DownloadFile Condition="!Exists('$(WinFspMsiPath)')"
+                  SourceUrl="$(WinFspMsiUrl)"
+                  DestinationFolder="$(MSBuildThisFileDirectory)"
+                  DestinationFileName="winfsp-$(WinFspVersion).msi" />
+    <GetFileHash Files="$(WinFspMsiPath)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_WinFspActualSha256" />
+    </GetFileHash>
+    <Error Condition="'$(_WinFspActualSha256)' != '$(WinFspMsiSha256)'"
+           Text="WinFsp MSI hash mismatch for $(WinFspMsiPath): expected $(WinFspMsiSha256), got $(_WinFspActualSha256). Delete the file and rebuild, or update WinFspMsiSha256 after verifying the new release." />
+  </Target>
+
+  <!-- WiX extensions needed by Bundle.wxs -->
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Bal.wixext"  Version="4.0.5" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="4.0.5" />
+  </ItemGroup>
+
+</Project>

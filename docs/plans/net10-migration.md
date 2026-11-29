@@ -2,10 +2,10 @@
 
 Date: 2026-11-05. Updated: 2026-11-06. Status: authorized compatibility implementation;
 execution evidence is recorded separately below.
-Authority: [proposed ADR 0001](../adr/0001-use-dotnet-10-for-the-supported-desktop-baseline.md),
+Authority: [Accepted ADR 0001](../adr/0001-use-dotnet-10-for-the-supported-desktop-baseline.md),
 repository AGENTS files and [current adoption evidence](../agent804-adoption.md).
 The person's 2026-11-06 "proceed" authorized the local verified SDK and implementation
-scope below. ADR acceptance and release/runtime authorization remain separate.
+scope below. The person's 2026-11-28 approval accepted the ADR. Release and runtime proof remain separate.
 
 ## Recommended increment
 

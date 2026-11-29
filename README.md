@@ -1,76 +1,191 @@
 # DriveLink
 
-[![License: PolyForm Perimeter](https://img.shields.io/badge/License-PolyForm%20Perimeter-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Map remote SFTP servers as Windows drive letters — browse them in Explorer, open files in any application, and have them available every time you log in.
+Map remote SFTP servers as Windows drive letters — browse them in Explorer, open files
+in any application, and have them available every time you log in.
 
 ---
 
 ## What it does
 
-DriveLink sits in your system tray and lets you connect to any SFTP server as a lettered drive (e.g. `P:\`). Once mounted, the drive behaves like any other — drag and drop, save-as dialogs, and command-line tools all work normally.
+DriveLink sits in your system tray and lets you connect to any SFTP server as a lettered
+drive (e.g. `P:\`).  Once mounted, the drive behaves like any other — drag and drop,
+save-as dialogs, and command-line tools all work normally.
 
-- **Password or SSH key authentication** — use an existing key or generate a new 4096-bit RSA pair directly from the app
+- **Password or SSH key authentication** — use an existing key or generate a new 4096-bit
+  RSA pair directly from the app
 - **Multiple connections** — add as many servers as you need, each on its own drive letter
 - **Auto-connect** — optional per-connection setting to mount automatically at startup
-- **Credential options** — save encrypted with Windows DPAPI, or prompt at connect time
-- **Host key pinning** — TOFU fingerprint trust with manual verify and reset
-- **Advanced options** — read-only mounts, cache tuning, custom drive labels, dot-file visibility
 - **Runs silently** — starts to the system tray; the main window opens only when you need it
+
+---
+
+## Why DriveLink instead of SSHFS-Win Manager?
+
+SSHFS-Win Manager is a useful open-source GUI for SSHFS-Win. DriveLink is built for
+people and IT teams who want the same basic outcome, an SFTP server as a Windows drive
+letter, with stronger Windows-native security, deployment, and support workflows.
+
+| Need | DriveLink approach |
+|---|---|
+| Safer saved secrets | Passwords and key passphrases are encrypted with Windows user-scope DPAPI instead of being stored as readable text. |
+| Server identity checks | SSH host-key fingerprints can be pinned, tested, reset, and pre-seeded by IT. |
+| Easier first install | The bundle installer can install WinFsp for users during setup. |
+| Day-to-day desktop use | Native tray app, per-connection auto-connect, duplicate connection, test connection, and Explorer-focused diagnostics. |
+| Enterprise rollout | System connections, registry/GPO/Intune deployment, remote config URL, branding, and support contact customization. |
+| Troubleshooting | Redacted logs and copyable support details are available from the main window. |
+
+The honest tradeoff: SSHFS-Win Manager exposes raw SSHFS command-line options and supports
+some SSHFS-specific workflows DriveLink does not expose yet. DriveLink now covers common
+advanced settings such as read-only mounts, cache duration, timeouts, custom volume labels,
+and dot-file behavior, but some highly specific SSHFS flags may still require SSHFS-Win
+Manager or command-line SSHFS.
+
+### Moving from SSHFS-Win Manager
+
+1. Create a new DriveLink connection with the same host, port, and remote path.
+2. Choose password or private-key authentication. PuTTY `.ppk` keys (v2 and v3) work
+   directly — just browse to the file; no PuTTYgen export needed.
+3. Click **Test Connection** and verify the received SSH host-key fingerprint.
+4. Save the connection and mount it.
+5. Enable **Auto Connect** for the connections that should mount when DriveLink starts.
+6. Use **Copy Support Details** if IT needs a redacted troubleshooting report.
 
 ---
 
 ## Requirements
 
-- Windows x64 edition/version supported by [.NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md); the deployed customer estate still needs verification
-- [WinFsp](https://winfsp.dev/) — free, open-source kernel driver that powers drive mounting
+- Windows 10 or 11 (64-bit)
+- [WinFsp](https://winfsp.dev/) — free, open-source kernel driver that powers the drive
+  mounting; the installer handles this automatically
 
 ---
 
-## Getting a binary
+## Installation
 
-This repository contains source code only. Two options:
+Download the latest installer from the [Releases](../../releases) page and run it.
+The installer will prompt to install WinFsp if it is not already present.
 
-**Build from source** (see below) — free, no sign-up required.
+For a **silent install** (no UI):
 
-**Individual License** — signed installer (handles WinFsp automatically) and support. Available from [CycloneSoftware](https://drivelink.cyclonesoftwaresolutions.com).
-
-**Enterprise package** — signed installer (handles WinFsp automatically), Group Policy ADMX templates, Intune deployment guide, and support. Available from [CycloneSoftware](https://drivelink.cyclonesoftwaresolutions.com).
+```cmd
+DriveLink.Bundle.exe /install /quiet /norestart
+```
 
 ---
 
-## Build from source
+## Building from source
 
-The partial PowerShell check also runs isolated importer/key/host-identity tests
-and a narrow current SSH.NET dependency audit. See
-[security behavior and verification limits](docs/sshnet-security.md). It remains
-nonzero while existing style and other required adoption gaps are open.
+The app, the WiX v4 installer (`Installer/`), Group Policy templates and deployment
+guide (`deploy/`), and the conformance harness (`tests/DriveLink.Conformance/`) all
+live in this repository.
 
 ### Prerequisites
 
-- [.NET 10 SDK 10.0.403](https://dotnet.microsoft.com/download/dotnet/10.0), matching `global.json`; see [repository-local SDK setup](docs/plans/net10-migration.md#using-the-verified-local-sdk)
-- [WinFsp](https://winfsp.dev/) installed on the build machine
+| Requirement | Notes |
+|---|---|
+| [.NET 10 SDK 10.0.403](https://dotnet.microsoft.com/download/dotnet/10.0) | Matches `global.json`. See [local SDK setup](docs/plans/net10-migration.md#using-the-verified-local-sdk). |
+| WiX v4 toolset | Only for the installer: `dotnet tool install -g wix`. The WiX SDK and extensions restore from NuGet on build. WiX compatibility with the .NET 10 publish is unverified. |
+| [WinFsp](https://winfsp.dev/) | Installed on the build machine to run or verify mounts. |
 
-### Publish
-
-```powershell
-dotnet publish DriveLink.csproj -c Release -r win-x64 --self-contained -o publish\
-```
-
-The output at `publish\DriveLink.exe` is self-contained for Windows x64 and requires WinFsp. Verify the supported Windows edition/version and WinFsp/native behavior in a disposable environment before deployment; a successful build does not establish that compatibility.
-
-### Run directly
+### Run the app (dev)
 
 ```powershell
 dotnet run --project DriveLink.csproj
 ```
 
+### Publish the app only
+
+```powershell
+dotnet publish DriveLink.csproj -c Release -r win-x64 --self-contained -o publish\
+```
+
+`publish\DriveLink.exe` is self-contained for Windows x64 and requires WinFsp. A
+successful build does not establish Windows, WinFsp or mounting compatibility; verify
+in a disposable environment.
+
+### Build the MSI
+
+Building the MSI publishes the app first (self-contained `win-x64`) via a `BeforeBuild`
+target:
+
+```powershell
+dotnet build Installer\DriveLink.Installer.wixproj -c Release
+```
+
+Output: `Installer\bin\Release\en-US\DriveLink.Installer.msi`, plus branded ADMX/ADML
+under `Installer\bin\Release\deploy\`.
+
+### Build the full installer (bundle)
+
+The bundle is a WiX Burn bootstrapper that chains WinFsp and the DriveLink MSI into one
+`.exe`. Build it after the MSI:
+
+```powershell
+dotnet build Installer\DriveLink.Bundle.wixproj -c Release
+```
+
+Output: `Installer\bin\Release\DriveLink.Bundle.exe`.
+
+On first build, the bundle downloads the unmodified WinFsp MSI from the
+[WinFsp releases](https://github.com/winfsp/winfsp/releases) and fails unless its
+SHA-256 matches the value pinned in `Installer/DriveLink.Bundle.wixproj`. The file is
+git-ignored. To upgrade WinFsp, update the version, tag and hash there, `SourceFile` in
+`Installer/Bundle.wxs`, and the `winfsp.net` package in `DriveLink.csproj`.
+
+### Branding at build time
+
+Both WiX projects accept `AppName` / `AppUrl` overrides to white-label the installer,
+shortcuts, Programs-and-Features entry and the generated ADMX templates. Pass the same
+values to both builds:
+
+```powershell
+dotnet build Installer\DriveLink.Installer.wixproj -c Release -p:AppName="Contoso Drive Mapper" -p:AppUrl="https://helpdesk.contoso.com"
+dotnet build Installer\DriveLink.Bundle.wixproj    -c Release -p:AppName="Contoso Drive Mapper" -p:AppUrl="https://helpdesk.contoso.com"
+```
+
+Branding can also be applied at install time via the `APPNAME` MSI property or the
+bootstrapper's `/BundleAppName` switch; see the [deployment guide](deploy/README.md).
+A rebranded build distributed under a non-open-source license is no longer covered by
+the WinFsp FLOSS exception; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+### Checks
+
+```powershell
+pwsh -NoProfile -File .\scripts\check.ps1
+```
+
+The partial check builds the app and conformance harness, runs the isolated
+importer/key/host-identity tests, the acceptance fixtures, a narrow SSH.NET dependency
+audit, C# style checks and XML/JSON syntax checks of the installer and deployment
+files. It stays nonzero while existing style violations and other listed gaps are open;
+see [security behavior and verification limits](docs/sshnet-security.md). Live mount
+tests are in the [conformance harness](tests/DriveLink.Conformance/README.md).
+
+### Version sync
+
+The product version is `<Version>` in [`DriveLink.csproj`](DriveLink.csproj). The
+current value is `2026.06.26`, a calendar version `YYYY.MM.DD`. The About window and
+support details show the assembly form `2026.6.26`.
+
+Windows Installer `ProductVersion` is `major.minor.build`, with major and minor at most
+255 and build at most 65535, so the year cannot be the MSI major. The MSI and bundle use
+`(year - 2000).month.day`; for `2026.06.26` that is `26.6.26`. Keep it in sync in:
+
+- [`Installer/Package.wxs`](Installer/Package.wxs) `Package/@Version`
+- [`Installer/Bundle.wxs`](Installer/Bundle.wxs) `Bundle/@Version`
+- [`Installer/DriveLink.Installer.wixproj`](Installer/DriveLink.Installer.wixproj)
+- [`Installer/DriveLink.Bundle.wixproj`](Installer/DriveLink.Bundle.wixproj)
+
+Install, upgrade and uninstall of `26.6.26` have not been run.
+
 ---
 
 ## Getting started
 
-1. Launch `DriveLink.exe` — it starts in the system tray.
-2. Right-click the tray icon and choose **Open**.
+1. The app starts in the system tray — look for the DriveLink icon near the clock.
+2. Right-click the tray icon and choose **Open** (or it opens automatically on first run).
 3. Click **Add Connection** and fill in your server details.
 4. Click the toggle next to a connection to mount it as a drive letter.
 
@@ -78,41 +193,110 @@ dotnet run --project DriveLink.csproj
 
 ## SSH key authentication
 
-In **Edit Connection**, choose **Private Key** as the auth method, then either:
+In the **Edit Connection** dialog, choose **Private Key** as the auth method, then either:
 
-- **Browse** to an existing private key (OpenSSH or PKCS#1 PEM, PuTTY `.ppk` v2/v3 supported), or
-- Click **Generate New Key Pair…** to create a fresh 4096-bit RSA pair — the public key is shown for pasting into `~/.ssh/authorized_keys`.
+- **Browse** to an existing private key file (OpenSSH or PKCS#1 PEM format, e.g. `id_rsa`), or
+- Click **Generate New Key Pair…** to create a fresh 4096-bit RSA pair:
+  1. The **public key** is shown — paste it into `~/.ssh/authorized_keys` on the server.
+  2. Choose where to save the **private key** (saved as PEM, restricted to your user account).
+  3. The key path is automatically set in the connection editor.
+
+Passphrase-protected keys are fully supported.
+
+---
+
+## Credential storage choices
+
+For each connection, DriveLink can either save the secret encrypted in your Windows
+profile or ask when you connect. Password connections prompt for the password when
+set to **Ask when connecting**. Private-key connections keep the key path but prompt
+for the key passphrase when needed.
+
+Connections that require an interactive secret are skipped during silent auto-connect
+startup so DriveLink never shows an unexpected password prompt in the background.
 
 ---
 
 ## SSH host key trust
 
-On first connection, the server's `SHA256:` fingerprint is saved. If the server later presents a different key, DriveLink blocks the connection until you verify and accept the new fingerprint. Use **Test Connection** in the connection editor to inspect trusted vs. received fingerprints.
+DriveLink pins each server's SSH host key to help detect server impersonation.
+On first successful test or connection, the server's `SHA256:` fingerprint is saved
+with the connection. If the server later presents a different key, DriveLink blocks
+the connection until you verify the new fingerprint.
+
+In the connection editor or credentials dialog, use **Test Connection** to view the
+trusted and received fingerprints. If your server was rebuilt or its SSH host key was
+intentionally rotated, verify the new fingerprint with the server administrator, then
+reset or replace the trusted host key in the dialog and save.
+
+---
+
+## Advanced connection options
+
+The connection editor includes an **Advanced** section for power users and managed
+deployments. Each connection can be mounted read-only, use a custom drive label,
+tune cache and timeout behavior, and choose whether Linux dot-files are shown,
+hidden, or inherited from the system default.
+
+Read-only mounts block writes, deletes, renames, timestamp changes, and truncation
+requests from Windows while still allowing normal browsing and file opens.
 
 ---
 
 ## Logs and support details
 
-Logs are written to `%AppData%\DriveLink\Logs`. Passwords, passphrases, and private key contents are never logged. Use **Copy Support Details** from the main window to produce a redacted troubleshooting report.
+DriveLink keeps short-lived local diagnostic logs under your Windows profile at
+`%AppData%\DriveLink\Logs`. Logs are designed for troubleshooting connection and mount
+issues; they include connection names, hostnames, usernames, and status messages, but
+not passwords, passphrases, encrypted secret blobs, or private key contents.
+
+From the main window, use **View Logs** to open the log folder or **Copy Support Details**
+to copy a redacted report with app version, Windows details, WinFsp detection, selected
+connection settings, and recent log entries.
 
 ---
 
-## Issues
+## About dialog
 
-Bug reports are welcome via [Issues](../../issues).
+**Help → About** shows the app version and any support contact information set by your
+IT department.
 
 ---
 
-## Development
+## Enterprise deployment
 
-This project uses AI assistance for tasks such as architecture planning, code review, documentation, and implementation support. All final code, design decisions, and project direction are by human maintainers
+DriveLink is designed for managed environments:
+
+- **Silent MSI / Bootstrapper** install with runtime branding via command-line property
+- **Pre-configured system connections** deployed by IT — users see them automatically
+- **Group Policy and Intune** integration for centrally managed settings
+
+Group Policy ADMX templates, silent branding, system connection management and Intune
+packaging are documented in the [Enterprise Deployment Guide](deploy/README.md).
+
+---
+
+---
+
+## Contributing and security
+
+Bugs and feature requests are welcome via [Issues](../../issues). See
+[CONTRIBUTING.md](CONTRIBUTING.md), and report vulnerabilities privately as described in
+[SECURITY.md](SECURITY.md).
+
+This project uses AI assistance for tasks such as architecture planning, code review,
+documentation and implementation support. All final code, design decisions and project
+direction are by human maintainers.
 
 ---
 
 ## License
 
-[PolyForm Perimeter 1.0.0](LICENSE) — Copyright Cyclone Software Solutions.
+DriveLink is free and open source under the [MIT License](LICENSE) — Copyright (c) 2026
+Node804. Releases up to and including 2026.06.26 were published under PolyForm Perimeter
+1.0.0; later releases are MIT.
 
-Source-available: you may view, build, and modify the code for personal or internal use. You may not distribute a product that competes with DriveLink.
-
-Built on [SSH.NET](https://github.com/sshnet/SSH.NET) and [WinFsp](https://github.com/winfsp/winfsp).
+DriveLink is built on [SSH.NET](https://github.com/sshnet/SSH.NET) and
+[WinFsp](https://github.com/winfsp/winfsp). WinFsp - Windows File System Proxy,
+Copyright (C) Bill Zissimopoulos. The installer redistributes WinFsp under its own
+license; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

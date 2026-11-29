@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DriveLink MSI Package — WiX v4 SDK-style project
+
+  Prerequisites (one-time, per developer machine):
+    dotnet tool install -g wix
+    wix extension add WixToolset.UI.wixext
+    wix extension add WixToolset.Util.wixext
+
+  Build:
+    dotnet build Installer\DriveLink.Installer.wixproj -c Release
+    → Installer\bin\Release\en-US\DriveLink.Installer.msi
+
+  Silent install / upgrade (enterprise):
+    msiexec /i DriveLink.Installer.msi /qn /norestart
+
+  Silent uninstall:
+    msiexec /x {ProductCode} /qn /norestart
+
+  NOTE: Update the <Version> here AND in Package.wxs to keep them in sync.
+-->
+<Project Sdk="WixToolset.Sdk/4.0.5">
+
+  <PropertyGroup>
+    <OutputType>Package</OutputType>
+    <!--
+      Installer version for app 2026.06.26. MSI cannot use year 2026 as the
+      major field. Mapping: (year - 2000).month.day = 26.6.26.
+      Keep Package.wxs and both bundle version fields on the same value.
+      See README.md, Version sync.
+    -->
+    <Version>26.6.26</Version>
+    <!-- Branding: override with -p:AppName="Client Name" -p:AppUrl="https://..." -->
+    <AppName Condition="'$(AppName)' == ''">DriveLink</AppName>
+    <AppUrl  Condition="'$(AppUrl)'  == ''">https://github.com/node804/DriveLink</AppUrl>
+    <DefineConstants>AppName=$(AppName);AppUrl=$(AppUrl)</DefineConstants>
+    <!-- Exclude Bundle.wxs from this MSI project (SDK auto-includes all .wxs) -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Bundle.wxs</DefaultItemExcludes>
+    <!-- Publish output directory used by Heat harvesting -->
+    <PublishDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\bin\Release\net10.0-windows\win-x64\publish\'))</PublishDir>
+  </PropertyGroup>
+
+  <!--
+    Reference the app project so it builds before the installer.
+    We publish separately in the BeforeBuild target below.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\DriveLink.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
+  </ItemGroup>
+
+  <!-- WiX extensions -->
+  <ItemGroup>
+    <!-- WixUI_Minimal dialog set (Welcome → Install) -->
+    <PackageReference Include="WixToolset.UI.wixext"   Version="4.0.5" />
+    <!-- RegistrySearch, etc. -->
+    <PackageReference Include="WixToolset.Util.wixext" Version="4.0.5" />
+    <!-- Heat for directory harvesting -->
+    <PackageReference Include="WixToolset.Heat"        Version="4.0.5" />
+  </ItemGroup>
+
+  <!--
+    Harvest the published output directory into a ComponentGroup named "DriveLink".
+    All files are installed to INSTALLFOLDER.
+  -->
+  <ItemGroup>
+    <HarvestDirectory Include="$(PublishDir)"
+                      ComponentGroupName="AppFiles"
+                      DirectoryRefId="INSTALLFOLDER"
+                      SuppressRootDirectory="true" />
+  </ItemGroup>
+
+  <!-- Bind path so the WiX linker can resolve harvested file references -->
+  <ItemGroup>
+    <BindPath Include="$(PublishDir)" />
+  </ItemGroup>
+
+  <!--
+    Publish the app as self-contained win-x64 before the WiX build.
+    This ensures the publish directory exists for Heat to harvest.
+  -->
+  <Target Name="PublishApp" BeforeTargets="BeforeBuild">
+    <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)..\DriveLink.csproj&quot; -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false" />
+  </Target>
+<PropertyGroup>
+  <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+</PropertyGroup>
+
+  <!--
+    Generate branded ADMX/ADML files by replacing "DriveLink" with $(AppName).
+    Output: Installer/bin/$(Configuration)/deploy/$(AppName).admx
+            Installer/bin/$(Configuration)/deploy/en-US/$(AppName).adml
+    When AppName is "DriveLink" (default) the files are identical copies.
+  -->
+  <Target Name="GenerateAdmx" BeforeTargets="Build">
+    <PropertyGroup>
+      <AdmxOutDir>$(MSBuildThisFileDirectory)bin\$(Configuration)\deploy</AdmxOutDir>
+    </PropertyGroup>
+    <MakeDir Directories="$(AdmxOutDir)\en-US" />
+    <Exec Command="powershell -NoProfile -Command &quot;(Get-Content '$(MSBuildThisFileDirectory)..\deploy\ADMX\DriveLink.admx' -Raw) -replace 'DriveLink','$(AppName)' | Set-Content '$(AdmxOutDir)\$(AppName).admx' -Encoding UTF8&quot;" />
+    <Exec Command="powershell -NoProfile -Command &quot;(Get-Content '$(MSBuildThisFileDirectory)..\deploy\ADMX\en-US\DriveLink.adml' -Raw) -replace 'DriveLink','$(AppName)' | Set-Content '$(AdmxOutDir)\en-US\$(AppName).adml' -Encoding UTF8&quot;" />
+  </Target>
+
+</Project>

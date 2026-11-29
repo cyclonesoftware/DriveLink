@@ -1,0 +1,95 @@
+# Changelog
+
+## Unreleased
+
+### Licensing
+- Relicensed DriveLink, including the installer, ADMX/ADML templates and deployment
+  documentation, under the MIT License, Copyright (c) 2026 Node804. Releases through
+  v2026.06.26 remain under PolyForm Perimeter 1.0.0.
+- Added the WinFsp copyright notice and repository link to the About window and
+  THIRD-PARTY-NOTICES.md, as the WinFsp FLOSS exception requires.
+- Replaced the About window's sponsor and white-label links with source-code and
+  issue links, and moved product URLs to the GitHub repository.
+
+### Repository
+- Merged the former enterprise repository into this one: the WiX installer is in
+  `Installer/`, Group Policy templates, `system.template.json` and the deployment guide
+  are in `deploy/` (was `Enterprise/`), and the live conformance harness is in
+  `tests/DriveLink.Conformance/`. There is no longer a submodule or parent checkout.
+- The bundle build now downloads the WinFsp MSI from its upstream release and checks
+  its SHA-256, instead of keeping the binary in git.
+- `scripts/check.ps1` now also runs the acceptance fixtures, checks XML/JSON syntax of
+  the installer and deployment files, and builds the conformance harness.
+
+## v2026.06.26
+
+### Security
+- Added SSH host-key fingerprint storage to connection and credential models.
+- Added host-key pinning during SFTP connection setup.
+  - First successful connection stores the received SHA256 fingerprint.
+  - Later mismatches fail closed with a warning message.
+- Preserved trusted host-key fingerprints when users update saved credentials.
+- Kept connection-test diagnostic output redacted: passwords and private-key passphrases are not copied.
+
+### Added
+- Added visible SSH host-key management in connection and credentials dialogs.
+  - Shows trusted/not trusted status.
+  - Supports manually pasting a verified `SHA256:` fingerprint.
+  - Supports resetting the trusted key with confirmation.
+- Added host-key mismatch handling after connection tests, with trusted and received fingerprints shown before a user can trust the received key.
+- Added enterprise support for optional `HostKeyFingerprint` registry values.
+- Added **Ask when connecting** credential storage mode.
+  - Password connections can prompt for the password at mount time without saving it.
+  - Private-key connections can save the key path while prompting for the passphrase at mount time.
+  - Auto-connect skips connections that require an interactive secret.
+- Added mount-time credential prompt for transient passwords and key passphrases.
+- Added **Duplicate** action for connections.
+  - Duplicates open in the editor before they are saved, so canceling leaves config unchanged.
+  - Duplicates get a new ID, automatic drive-letter assignment, and auto-connect disabled.
+  - User-owned duplicates keep saved credential settings; system-connection duplicates become user-owned copies without saved secrets.
+- Added an **Advanced** section to the connection editor.
+  - Supports read-only mounts.
+  - Supports custom volume labels.
+  - Supports per-connection cache duration.
+  - Supports per-connection SSH connect and SFTP operation timeouts.
+  - Supports per-connection dot-file visibility overrides.
+- Added enterprise/system config support for advanced per-connection mount settings.
+- Added privacy-conscious local diagnostic logging under `%AppData%\DriveLink\Logs`.
+  - Logs app start/shutdown, config load and refresh, mount/unmount, auto-connect failures, connection tests, host-key mismatches, and WinFsp mount errors.
+  - Logs are rotated by size and retained for a short period.
+  - Passwords, passphrases, encrypted secret blobs, and private key contents are not logged.
+- Added **View Logs** and **Copy Support Details** actions to the main window.
+  - Support details include app/environment information, WinFsp detection, selected connection metadata, and recent redacted logs.
+- Added README and website positioning for users comparing DriveLink with SSHFS-Win Manager.
+- Added migration guidance for moving from SSHFS-Win Manager to DriveLink.
+- Added `ConnectionTestService` for structured pre-mount connection testing.
+- Added a connection diagnostics window with step-by-step results and copyable details.
+- Added **Test Connection** actions to the user connection editor and system credentials dialog.
+- Added host-key fingerprint propagation from successful connection tests into the in-memory form before saving.
+- Added `.agentplans/` action plans for the seven user-facing release priorities.
+
+### Changed
+- Remote configuration refresh now rebuilds observable connection state on the UI thread.
+- Connection-test diagnostics now show trusted and received host-key fingerprints separately.
+- Credential dialogs now distinguish saved encrypted secrets from connect-time prompts.
+- Connection tests now use the same connect and operation timeout settings as real mounts.
+- Drive-letter selection now reports a clear error when no drive letters are available.
+- Mount caching now follows each connection's cache duration setting.
+- Dot-file hiding can now inherit the system default or be overridden per connection.
+- Refreshed comparison documents to reflect host-key pinning, connection tests, duplicate connections, advanced settings, and support details.
+- Updated product URLs to `https://drivelink.cyclonesoftwaresolutions.com`.
+- Updated installer branding registry scaffold to write to `HKLM\SOFTWARE\DriveLink`, matching the key read by the app.
+- Added `.dotnet-home` to `.gitignore` so local .NET verification artifacts are not tracked.
+
+### Fixed
+- Fixed branded installer/runtime mismatch where a custom `AppName` installer property wrote branding values under a registry path the app did not read.
+- Fixed silent remote-config refresh failure risk caused by background-thread updates to WPF-bound collections.
+- Fixed no-drive-letter fallback that could attempt to mount an invalid `\0:` drive.
+- Fixed host-key reset behavior for system credentials by adding an explicit fingerprint set/clear path.
+- Fixed secret persistence behavior so transient connect-time secrets are not written back to user config.
+
+### Verification
+- NuGet vulnerability checks reported no vulnerable direct or transitive packages.
+- Full release build could not be completed in this environment because NuGet restore failed before compilation:
+  - `Unable to load the service index for source https://api.nuget.org/v3/index.json`
+  - The failure occurred both with restricted networking and after temporary network access was enabled, where the environment reported SSL/auth credential errors.

@@ -1,0 +1,20 @@
+# Throwaway SFTP server for the DriveLink conformance harness.
+#
+#   docker compose up -d
+#   $env:DRIVELINK_TEST_HOST = "localhost"
+#   $env:DRIVELINK_TEST_PORT = "2222"
+#   $env:DRIVELINK_TEST_USER = "tester"
+#   $env:DRIVELINK_TEST_PASS = "testpass"
+#   $env:DRIVELINK_TEST_REMOTE = "/upload"
+#   dotnet run -c Release --project .
+#   docker compose down -v
+#
+# The 'upload' subfolder is writable by the test user; the harness creates and
+# deletes its own temp subdirectory under DRIVELINK_TEST_REMOTE.
+services:
+  sftp:
+    image: atmoz/sftp:alpine
+    ports:
+      - "2222:22"
+    # user:password:uid:gid:writable-dir
+    command: tester:testpass:1001:1001:upload

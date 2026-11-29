@@ -119,6 +119,21 @@
           </Button>
         </Grid>
 
+        <!-- Separator -->
+        <Border Height="1" Background="{StaticResource BorderSubtle}" Margin="16,0"/>
+
+        <!-- Third-party notice — always shown; required by the WinFsp FLOSS exception -->
+        <TextBlock Margin="16,10,16,12"
+                   TextWrapping="Wrap"
+                   Foreground="{StaticResource TextSecondary}"
+                   FontSize="11">
+          <Run Text="WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos"/>
+          <LineBreak/>
+          <Hyperlink NavigateUri="https://github.com/winfsp/winfsp"
+                     Foreground="{StaticResource Accent}"
+                     RequestNavigate="SupportLink_RequestNavigate">https://github.com/winfsp/winfsp</Hyperlink>
+        </TextBlock>
+
       </StackPanel>
     </Border>
 

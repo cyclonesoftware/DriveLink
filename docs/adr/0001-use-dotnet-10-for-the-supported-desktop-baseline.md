@@ -1,8 +1,10 @@
 # 0001. Use .NET 10 for the supported desktop baseline
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-05
+- Accepted: 2026-11-28
 - Deciders: person directing the work; deployment/Windows estate owner to confirm
+- Acceptance: The person directing the work wrote "0001 is approved" on 2026-11-28. That statement accepts this version. Decision 5 still requires confirmation of the deployed Windows estate before release.
 - Topics: runtime support, desktop deployment, SDK/tooling
 
 ## Context
@@ -44,4 +46,4 @@ No artifact may be deployed merely because a compatibility build passes.
 ## Evidence
 
 [Append-only evidence](../evidence/0001-dotnet-10-baseline.md).
-[Migration plan](../plans/net10-migration.md). This ADR is not Accepted or Validated.
+[Migration plan](../plans/net10-migration.md). Accepted 2026-11-28. The decision text above is frozen. Mounting, UI, installer lifecycle, and the customer Windows estate remain unverified.

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="en-us" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+
+  <!-- Window title bar -->
+  <String Id="Caption" Value="[WixBundleName] Setup" />
+  <String Id="Title" Value="[WixBundleName]" />
+
+  <!-- Install page -->
+  <String Id="InstallHeader" Value="Welcome" />
+  <String Id="InstallMessage" Value="Click Install to setup [WixBundleName] on your computer." />
+  <String Id="InstallVersion" Value="Version [WixBundleVersion]" />
+  <String Id="InstallLicenseLinkText" Value="[WixBundleName] &lt;a href=&quot;#&quot;&gt;license terms&lt;/a&gt;." />
+  <String Id="InstallAcceptCheckbox" Value="I &amp;agree to the license terms and conditions" />
+  <String Id="InstallInstallButton" Value="&amp;Install" />
+  <String Id="InstallCancelButton" Value="&amp;Cancel" />
+
+  <!-- Progress page -->
+  <String Id="ProgressHeader" Value="Installing [WixBundleName]" />
+  <String Id="ProgressLabel" Value="Processing:" />
+  <String Id="OverallProgressPackageText" Value="Initializing..." />
+  <String Id="ProgressCancelButton" Value="&amp;Cancel" />
+
+  <!-- Success page -->
+  <String Id="SuccessHeader" Value="Setup Successful" />
+  <String Id="SuccessInstallHeader" Value="[WixBundleName] Successfully Installed" />
+  <String Id="SuccessRepairHeader" Value="[WixBundleName] Repair Completed" />
+  <String Id="SuccessUninstallHeader" Value="[WixBundleName] Successfully Uninstalled" />
+  <String Id="SuccessLaunchButton" Value="&amp;Launch" />
+  <String Id="SuccessRestartText" Value="You must restart your computer before you can use [WixBundleName]." />
+  <String Id="SuccessCloseButton" Value="&amp;Close" />
+
+  <!-- Failure page -->
+  <String Id="FailureHeader" Value="Setup Failed" />
+  <String Id="FailureInstallHeader" Value="[WixBundleName] Setup Failed" />
+  <String Id="FailureRepairHeader" Value="[WixBundleName] Repair Failed" />
+  <String Id="FailureUninstallHeader" Value="[WixBundleName] Uninstall Failed" />
+  <String Id="FailureHyperlinkLogText" Value="One or more issues caused the setup to fail. For more information see the &lt;a href=&quot;#&quot;&gt;log file&lt;/a&gt;." />
+  <String Id="FailureRestartText" Value="You must restart your computer to complete the rollback." />
+  <String Id="FailureRestartButton" Value="&amp;Restart" />
+  <String Id="FailureCloseButton" Value="&amp;Close" />
+
+  <!-- Modify page -->
+  <String Id="ModifyHeader" Value="Modify [WixBundleName]" />
+  <String Id="ModifyRepairButton" Value="&amp;Repair" />
+  <String Id="ModifyUninstallButton" Value="&amp;Uninstall" />
+  <String Id="ModifyCancelButton" Value="&amp;Cancel" />
+
+  <!-- Confirm cancel dialog -->
+  <String Id="ConfirmCancelMessage" Value="Are you sure you want to cancel?" />
+
+</WixLocalization>

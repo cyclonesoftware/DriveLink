@@ -1,0 +1,256 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DriveLink Group Policy Administrative Template
+  ═══════════════════════════════════════════════════════════════════════════
+
+  Deployment
+  ──────────
+  Copy this file and the matching language file to your PolicyDefinitions store:
+
+  Local (single machine):
+    DriveLink.admx       → %SystemRoot%\PolicyDefinitions\
+    en-US\DriveLink.adml → %SystemRoot%\PolicyDefinitions\en-US\
+
+  Domain Central Store (applies to all DCs in the domain):
+    DriveLink.admx       → \\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions\
+    en-US\DriveLink.adml → \\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions\en-US\
+
+  After copying, open GPMC, edit any GPO, and navigate to:
+    Computer Configuration → Administrative Templates → DriveLink
+
+  See deploy\README.md for full deployment instructions.
+
+  Registry paths written by these policies
+  ─────────────────────────────────────────
+  All policies write to  HKLM\SOFTWARE\Policies\DriveLink\
+  This is the standard "enforced policy" hive.  The app checks this key first;
+  if a value is absent it falls back to HKLM\SOFTWARE\DriveLink\ (the installer
+  scaffold / GPO Registry Preferences path).
+
+  Individual connections (HKLM\SOFTWARE\DriveLink\Connections\) are managed
+  via GPO Registry Preferences — they cannot be expressed as ADMX policies
+  because each connection requires a dynamic subkey with multiple values.
+-->
+<policyDefinitions
+    xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    revision="1.0"
+    schemaVersion="1.0">
+
+  <!-- ── Namespace ────────────────────────────────────────────────── -->
+  <policyNamespaces>
+    <target prefix="DriveLink" namespace="DriveLink.Policies"/>
+    <using  prefix="windows"   namespace="Microsoft.Policies.Windows"/>
+  </policyNamespaces>
+
+  <resources minRequiredRevision="1.0"/>
+
+  <!-- ── Supported-on definitions ─────────────────────────────────── -->
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_WIN10"
+                  displayName="$(string.SUPPORTED_WIN10)"/>
+    </definitions>
+  </supportedOn>
+
+  <!-- ── Category tree ────────────────────────────────────────────── -->
+  <!--
+    Creates the following node in the Administrative Templates tree:
+      DriveLink
+        ├─ Branding
+        └─ Connections
+  -->
+  <categories>
+    <category name="DriveLink"
+              displayName="$(string.Cat_DriveLink)"/>
+    <category name="DriveLink_Branding"
+              displayName="$(string.Cat_Branding)">
+      <parentCategory ref="DriveLink"/>
+    </category>
+    <category name="DriveLink_Connections"
+              displayName="$(string.Cat_Connections)">
+      <parentCategory ref="DriveLink"/>
+    </category>
+  </categories>
+
+  <!-- ══════════════════════════════════════════════════════════════
+       POLICIES
+       ══════════════════════════════════════════════════════════════ -->
+  <policies>
+
+    <!-- ── Branding: Application display name ────────────────────── -->
+    <!--
+      Sets HKLM\SOFTWARE\Policies\DriveLink\AppName (REG_SZ).
+      When enabled the app uses this name in the window title, system tray
+      tooltip, and About dialog heading.
+      When disabled or not configured the app reads the scaffold value from
+      HKLM\SOFTWARE\DriveLink\AppName (set by the MSI, default "DriveLink").
+    -->
+    <policy
+        name="AppName"
+        class="Machine"
+        displayName="$(string.AppName_Name)"
+        explainText="$(string.AppName_Explain)"
+        presentation="$(presentation.AppName)"
+        key="SOFTWARE\Policies\DriveLink">
+      <parentCategory ref="DriveLink_Branding"/>
+      <supportedOn ref="SUPPORTED_WIN10"/>
+      <elements>
+        <text id="AppName_Value"
+              valueName="AppName"
+              required="true"
+              maxLength="128"/>
+      </elements>
+    </policy>
+
+    <!-- ── Branding: About text ───────────────────────────────────── -->
+    <!--
+      Sets HKLM\SOFTWARE\Policies\DriveLink\AboutText (REG_SZ).
+      Displayed as the body paragraph in the Help → About dialog.
+      If not configured the About dialog shows the built-in description.
+    -->
+    <policy
+        name="AboutText"
+        class="Machine"
+        displayName="$(string.AboutText_Name)"
+        explainText="$(string.AboutText_Explain)"
+        presentation="$(presentation.AboutText)"
+        key="SOFTWARE\Policies\DriveLink">
+      <parentCategory ref="DriveLink_Branding"/>
+      <supportedOn ref="SUPPORTED_WIN10"/>
+      <elements>
+        <text id="AboutText_Value"
+              valueName="AboutText"
+              required="false"
+              maxLength="512"/>
+      </elements>
+    </policy>
+
+    <!-- ── Branding: Support URL ──────────────────────────────────── -->
+    <!--
+      Sets HKLM\SOFTWARE\Policies\DriveLink\SupportUrl (REG_SZ).
+      Displayed as a clickable hyperlink in the Help → About dialog.
+      Must be a valid http:// or https:// URL.  Leave empty to hide the link.
+    -->
+    <policy
+        name="SupportUrl"
+        class="Machine"
+        displayName="$(string.SupportUrl_Name)"
+        explainText="$(string.SupportUrl_Explain)"
+        presentation="$(presentation.SupportUrl)"
+        key="SOFTWARE\Policies\DriveLink">
+      <parentCategory ref="DriveLink_Branding"/>
+      <supportedOn ref="SUPPORTED_WIN10"/>
+      <elements>
+        <text id="SupportUrl_Value"
+              valueName="SupportUrl"
+              required="false"
+              maxLength="512"/>
+      </elements>
+    </policy>
+
+    <!-- ── Branding: Application icon path ───────────────────────── -->
+    <!--
+      Sets HKLM\SOFTWARE\Policies\DriveLink\AppIcon (REG_SZ).
+      Absolute path to a .ico file used as the system-tray icon.
+      If absent or the file cannot be read the built-in icon is used.
+    -->
+    <policy
+        name="AppIcon"
+        class="Machine"
+        displayName="$(string.AppIcon_Name)"
+        explainText="$(string.AppIcon_Explain)"
+        presentation="$(presentation.AppIcon)"
+        key="SOFTWARE\Policies\DriveLink">
+      <parentCategory ref="DriveLink_Branding"/>
+      <supportedOn ref="SUPPORTED_WIN10"/>
+      <elements>
+        <text id="AppIcon_Value"
+              valueName="AppIcon"
+              required="false"
+              maxLength="260"/>
+      </elements>
+    </policy>
+
+    <!-- ── Connections: Allow drive-letter override ───────────────── -->
+    <!--
+      Sets HKLM\SOFTWARE\Policies\DriveLink\AllowUserDriveLetterOverride
+      as REG_DWORD 1 (Enabled) or 0 (Disabled).
+
+      Enabled  — users may reassign the drive letter of any system connection
+                 that has AllowDriveLetterOverride set (the per-connection flag).
+      Disabled — the drive-letter field is locked; users cannot change it.
+      Not configured — the setting is read from system.json
+                       (allowUserDriveLetterOverride, default: true).
+    -->
+    <policy
+        name="AllowUserDriveLetterOverride"
+        class="Machine"
+        displayName="$(string.AllowDriveLetterOverride_Name)"
+        explainText="$(string.AllowDriveLetterOverride_Explain)"
+        key="SOFTWARE\Policies\DriveLink"
+        valueName="AllowUserDriveLetterOverride">
+      <parentCategory ref="DriveLink_Connections"/>
+      <supportedOn ref="SUPPORTED_WIN10"/>
+      <enabledValue>
+        <decimal value="1"/>
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0"/>
+      </disabledValue>
+    </policy>
+
+    <!-- ── Connections: Hide Linux dot-files ───────────────────────── -->
+    <!--
+      Sets HKLM\SOFTWARE\Policies\DriveLink\HideDotFiles (REG_DWORD).
+      When enabled, files and directories whose name starts with '.' are
+      hidden from all mounted drives and cannot be opened or created.
+      When disabled or not configured the setting is read from system.json.
+    -->
+    <policy
+        name="HideDotFiles"
+        class="Machine"
+        displayName="$(string.HideDotFiles_Name)"
+        explainText="$(string.HideDotFiles_Explain)"
+        key="SOFTWARE\Policies\DriveLink"
+        valueName="HideDotFiles">
+      <parentCategory ref="DriveLink_Connections"/>
+      <supportedOn ref="SUPPORTED_WIN10"/>
+      <enabledValue>
+        <decimal value="1"/>
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0"/>
+      </disabledValue>
+    </policy>
+
+    <!-- ── Connections: Remote configuration URL ──────────────────── -->
+    <!--
+      Sets HKLM\SOFTWARE\Policies\DriveLink\ConfigUrl (REG_SZ).
+      Must be a valid https:// URL.  When set, the app downloads the remote
+      system.json in the background after startup and merges its connections
+      into the live list (URL wins on conflicting connection IDs).
+      If not configured the app checks HKLM\SOFTWARE\DriveLink\ConfigUrl,
+      then the configUrl field inside %ProgramData%\DriveLink\system.json.
+    -->
+    <policy
+        name="ConfigUrl"
+        class="Machine"
+        displayName="$(string.ConfigUrl_Name)"
+        explainText="$(string.ConfigUrl_Explain)"
+        presentation="$(presentation.ConfigUrl)"
+        key="SOFTWARE\Policies\DriveLink">
+      <parentCategory ref="DriveLink_Connections"/>
+      <supportedOn ref="SUPPORTED_WIN10"/>
+      <elements>
+        <text id="ConfigUrl_Value"
+              valueName="ConfigUrl"
+              required="false"
+              maxLength="512"/>
+      </elements>
+    </policy>
+
+  </policies>
+
+</policyDefinitions>
