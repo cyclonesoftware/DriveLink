@@ -20,7 +20,7 @@ redacted line before default file/log maintenance. With no capture scope, normal
 logging remains in place. Tests never invoke normal AppData log access.
 
 The ordinary PowerShell check invokes `scripts/check-sshnet-security.ps1`. It
-requires exact SDK 10.0.403 and SSH.NET 2026.0.0, restores the app/test graphs with
+requires the reviewed SDK 10.0.405 (latestFeature pin) and SSH.NET 2026.0.0, restores the app/test graphs with
 auditing enabled and a fresh per-run HTTP cache, then fetches the official NuGet
 vulnerability index/pages with no previous-report fallback. It validates schema
 for all page records and evaluates NuGet version ranges using the selected SDK's

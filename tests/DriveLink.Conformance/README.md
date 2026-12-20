@@ -11,7 +11,7 @@ before shipping. The app also has isolated importer tests; those do not cover mo
 ## Requirements
 
 - Windows with **WinFsp installed** (same prerequisite as running DriveLink itself).
-- .NET SDK 10.0.403 selected on PATH, matching the app pin; see [local SDK setup](../../docs/plans/net10-migration.md#using-the-verified-local-sdk).
+- .NET SDK 10.0.405 or newer 10.0 SDK, matching the app pin; see [local SDK setup](../../docs/plans/net10-migration.md#using-the-verified-local-sdk).
 - A reachable SFTP server — either your own test box, or the throwaway one below.
 
 ## Quick start (throwaway server via Docker)

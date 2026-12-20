@@ -16,8 +16,8 @@ function Invoke-CSharpStyle {
         }
         $sdk = (Get-Content -LiteralPath (Join-Path $Root 'global.json') -Raw | ConvertFrom-Json).sdk
         if ($sdk.version -isnot [string] -or $sdk.version -cnotmatch '^[1-9][0-9]*\.[0-9]+\.[0-9]{3}$' -or
-            $sdk.rollForward -cne 'disable' -or $sdk.allowPrerelease -isnot [bool] -or $sdk.allowPrerelease -ne $false) {
-            throw 'C# style requires a stable exact SDK version in global.json, rollForward disable, allowPrerelease false.'
+            $sdk.rollForward -cne 'latestFeature' -or $sdk.allowPrerelease -isnot [bool] -or $sdk.allowPrerelease -ne $false) {
+            throw 'C# style requires a stable exact SDK version in global.json, rollForward latestFeature, allowPrerelease false.'
         }
         $requiredVersion = $sdk.version
         if ([string]::IsNullOrWhiteSpace((Get-Content -LiteralPath (Join-Path $Root '.editorconfig') -Raw))) {

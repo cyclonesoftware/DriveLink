@@ -32,6 +32,7 @@ public class TrayService : IDisposable
 
         _icon.Click += (_, _) => _showMainWindow();
         _mounts.MountStateChanged += OnMountStateChanged;
+        _mounts.DeferredWriteFailed += OnDeferredWriteFailed;
 
         RebuildMenu();
     }
@@ -205,9 +206,25 @@ public class TrayService : IDisposable
         _icon.BalloonTipClicked -= OnAutoConnectBalloonClicked;
     }
 
+    // Raised on a WinFsp thread: never block it, so post to the UI thread.
+    private void OnDeferredWriteFailed(object? sender, DeferredWriteFailedEventArgs e)
+    {
+        if (App.IsShuttingDown) return;
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            _icon.ShowBalloonTip(
+                timeout: 10_000,
+                tipTitle: $"{_config.AppName} — File may be incomplete",
+                tipText: $"{e.FileName} on {e.DriveLetter}: ({e.ConnectionName}) could not be " +
+                         "fully saved to the server. Check the connection and copy it again.",
+                tipIcon: ToolTipIcon.Warning);
+        });
+    }
+
     public void Dispose()
     {
         _mounts.MountStateChanged -= OnMountStateChanged;
+        _mounts.DeferredWriteFailed -= OnDeferredWriteFailed;
         _icon.Visible = false;
         _icon.Dispose();
     }

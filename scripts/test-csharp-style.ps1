@@ -195,7 +195,7 @@ if ($env:STYLE_FIXTURE_SCENARIO -eq 'native-failure' -and $argv[1] -eq 'whitespa
 exit 0
 '@
 Write-File (Join-Path $app '.editorconfig') "root = true`n[*.cs]`nindent_style = space`nindent_size = 4`n"
-Write-File (Join-Path $app 'global.json') '{"sdk":{"version":"9.0.320","rollForward":"disable","allowPrerelease":false}}'
+Write-File (Join-Path $app 'global.json') '{"sdk":{"version":"9.0.320","rollForward":"latestFeature","allowPrerelease":false}}'
 $before = (Get-FileHash -LiteralPath $source).Hash
 $pass = Invoke-Run 'pass'
 Case 'Clean native results pass the standalone style check' { Assert-True ($pass.ExitCode -eq 0) $pass.Output }

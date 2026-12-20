@@ -27,13 +27,13 @@ extracted on 2026-11-06; see [execution evidence](../evidence/0001-dotnet-10-bas
 
 ## Using the verified local SDK
 
-The normal check does not acquire or install tools. Standalone developers may supply
-Microsoft SDK 10.0.403 on PATH themselves, matching `global.json`. This checkout's
-verified SDK lives under ignored `.dotnet-home/dotnet/10.0.403/`; it is not committed.
-From the application root, select it for this invocation and restore caller state:
+The normal check does not acquire or install tools. Since 2026-12-19 `global.json` pins SDK 10.0.405 with `latestFeature` roll-forward (10.0.403 bundled the vulnerable runtime 10.0.14).
+A normally installed 10.0.405 SDK needs no setup; the check requires exactly that version.
+A checkout that keeps an extracted SDK under ignored `.dotnet-home/dotnet/<version>/`
+can select it for one invocation and restore caller state:
 
 ```powershell
-$sdkDirectory = (Resolve-Path '.\.dotnet-home\dotnet\10.0.403').Path
+$sdkDirectory = (Resolve-Path '.\.dotnet-home\dotnet\10.0.405').Path
 $previous = @{}
 foreach ($name in @('PATH', 'DOTNET_ROOT', 'DOTNET_ROOT_X64')) {
     $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')

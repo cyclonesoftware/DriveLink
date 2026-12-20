@@ -12,6 +12,8 @@
     <ApplicationIcon>Resources\app-icon-blue.ico</ApplicationIcon>
     <Version>2026.06.26</Version>
 	<RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Lowest runtime a self-contained publish may bundle; see RequirePatchedBundledRuntime. -->
+    <MinimumBundledRuntimeVersion>10.0.16</MinimumBundledRuntimeVersion>
     <!-- Packaging and deployment assets live beside the app; keep them out of its build. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);Installer\**;deploy\**;publish\**;.dotnet-home\**</DefaultItemExcludes>
   </PropertyGroup>
@@ -34,8 +36,22 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <PackageReference Include="SSH.NET" Version="2026.0.0" />
     <PackageReference Include="winfsp.net" Version="2.1.25156" />
-    <PackageReference Include="System.Text.Json" Version="10.0.3" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DriveLink.Import.Tests" />
+  </ItemGroup>
+
+  <!--
+    System.Text.Json comes from the .NET runtime. GHSA-jhxf-6qff-p2jg and
+    GHSA-mr7c-36pq-2g89 affect 10.0.0-10.0.15, so a self-contained release must
+    bundle at least MinimumBundledRuntimeVersion. The SDK chooses the bundled runtime.
+  -->
+  <Target Name="RequirePatchedBundledRuntime" BeforeTargets="PrepareForPublish"
+          Condition="'$(SelfContained)' == 'true'">
+    <Error Condition="'$(BundledNETCoreAppPackageVersion)' == '' Or $([System.Version]::Parse('$(BundledNETCoreAppPackageVersion)')) &lt; $([System.Version]::Parse('$(MinimumBundledRuntimeVersion)'))"
+           Text="Self-contained publish requires a .NET runtime of at least $(MinimumBundledRuntimeVersion); this SDK bundles '$(BundledNETCoreAppPackageVersion)'. Use the SDK pinned in global.json." />
+  </Target>
 
   <ItemGroup>
     <Resource Include="Resources\app-icon-blue.ico" Condition="Exists('Resources\app-icon-blue.ico')" />

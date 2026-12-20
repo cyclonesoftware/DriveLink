@@ -42,8 +42,8 @@ foreach ($path in $projects) {
 }
 Case 'Application exact SDK pin is the reviewed stable version' {
     $sdk = (Get-Content -LiteralPath (Join-Path $app 'global.json') -Raw | ConvertFrom-Json).sdk
-    Assert-True ($sdk.version -ceq '10.0.403') 'Expected reviewed SDK 10.0.403.'
-    Assert-True ($sdk.rollForward -ceq 'disable') 'SDK roll-forward must remain disabled.'
+    Assert-True ($sdk.version -ceq '10.0.405') 'Expected reviewed SDK 10.0.405.'
+    Assert-True ($sdk.rollForward -ceq 'latestFeature') 'SDK roll-forward must be the reviewed latestFeature policy.'
     Assert-True ($sdk.allowPrerelease -is [bool] -and $sdk.allowPrerelease -eq $false) 'Prerelease SDK selection must remain explicitly false.'
 }
 Case 'MSI harvest path aligns while publish remains self-contained win-x64' {
@@ -64,7 +64,9 @@ Case 'Importer retains VSTest and declared test packages' {
 Case 'Declared app dependencies and release version remain unchanged' {
     $xml = Project $projects[0]
     Assert-True ($xml.SelectSingleNode('/Project/PropertyGroup/Version').InnerText -ceq '2026.06.26') 'Compatibility work changed the release number.'
-    $expected = @('CommunityToolkit.Mvvm=8.4.0', 'SSH.NET=2026.0.0', 'System.Text.Json=10.0.3', 'winfsp.net=2.1.25156') | Sort-Object
+    # 2026-12-19: System.Text.Json 10.0.3 was removed (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89;
+    # see docs/specs/beta-release-blockers.md DEP-1). It now comes from the runtime and must not return.
+    $expected = @('CommunityToolkit.Mvvm=8.4.0', 'SSH.NET=2026.0.0', 'winfsp.net=2.1.25156') | Sort-Object
     $actual = @($xml.SelectNodes('/Project/ItemGroup/PackageReference') | ForEach-Object { $_.GetAttribute('Include') + '=' + $_.GetAttribute('Version') }) | Sort-Object
     Assert-True (($expected -join ';') -ceq ($actual -join ';')) 'Declared runtime package versions changed in this first pass.'
 }
@@ -97,7 +99,7 @@ function global:dotnet {
 exit $LASTEXITCODE
 '@
 $pwsh = (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
-function Invoke-Style([string] $Name, $Pin = '10.0.403', [string] $Actual = '10.0.403', [string] $RollForward = 'disable', $Prerelease = $false, [int] $FormatExit = 0) {
+function Invoke-Style([string] $Name, $Pin = '10.0.405', [string] $Actual = '10.0.405', [string] $RollForward = 'latestFeature', $Prerelease = $false, [int] $FormatExit = 0) {
     $config = @{ sdk = @{ version = $Pin; rollForward = $RollForward; allowPrerelease = $Prerelease } }
     Write-File (Join-Path $fixture 'global.json') ($config | ConvertTo-Json -Depth 4)
     $callsPath = Join-Path $scratch "$Name.calls.jsonl"
@@ -123,7 +125,7 @@ function Invoke-Style([string] $Name, $Pin = '10.0.403', [string] $Actual = '10.
     [pscustomobject]@{ Code = $process.ExitCode; Calls = $calls; Output = $output }
 }
 function Format-Calls($Run) { @($Run.Calls | Where-Object { $_.Arguments[0] -eq 'format' }) }
-foreach ($version in @('10.0.403', '9.0.320')) {
+foreach ($version in @('10.0.405', '9.0.320')) {
     Case "Style obeys the authoritative stable exact pin $version" {
         $run = Invoke-Style "matching-$version" $version $version
         Assert-True ($run.Code -eq 0) $run.Output
@@ -136,26 +138,26 @@ foreach ($version in @('10.0.403', '9.0.320')) {
     }
 }
 Case 'Actual SDK mismatch fails before any formatting' {
-    $run = Invoke-Style 'mismatched-version' '10.0.403' '9.0.320'
+    $run = Invoke-Style 'mismatched-version' '10.0.405' '9.0.320'
     Assert-True ($run.Code -ne 0 -and @(Format-Calls $run).Count -eq 0) 'SDK mismatch permitted formatting.'
-    Assert-True ($run.Output -match '10\.0\.403') 'Failure does not identify the required pin.'
+    Assert-True ($run.Output -match '10\.0\.405') 'Failure does not identify the required pin.'
 }
 foreach ($entry in @(
-    @{ Name = 'malformed version'; Pin = 'ten'; RollForward = 'disable'; Prerelease = $false },
-    @{ Name = 'null version'; Pin = $null; RollForward = 'disable'; Prerelease = $false },
-    @{ Name = 'numeric version'; Pin = 100403; RollForward = 'disable'; Prerelease = $false },
-    @{ Name = 'prerelease version'; Pin = '10.0.403-preview.1'; RollForward = 'disable'; Prerelease = $false },
-    @{ Name = 'roll-forward'; Pin = '10.0.403'; RollForward = 'latestMajor'; Prerelease = $false },
-    @{ Name = 'prerelease enabled'; Pin = '10.0.403'; RollForward = 'disable'; Prerelease = $true }
+    @{ Name = 'malformed version'; Pin = 'ten'; RollForward = 'latestFeature'; Prerelease = $false },
+    @{ Name = 'null version'; Pin = $null; RollForward = 'latestFeature'; Prerelease = $false },
+    @{ Name = 'numeric version'; Pin = 100403; RollForward = 'latestFeature'; Prerelease = $false },
+    @{ Name = 'prerelease version'; Pin = '10.0.405-preview.1'; RollForward = 'latestFeature'; Prerelease = $false },
+    @{ Name = 'roll-forward'; Pin = '10.0.405'; RollForward = 'latestMajor'; Prerelease = $false },
+    @{ Name = 'prerelease enabled'; Pin = '10.0.405'; RollForward = 'latestFeature'; Prerelease = $true }
 )) {
     Case "Invalid SDK configuration rejects $($entry.Name) before any tool invocation" {
-        $run = Invoke-Style ($entry.Name -replace ' ', '-') $entry.Pin '10.0.403' $entry.RollForward $entry.Prerelease
+        $run = Invoke-Style ($entry.Name -replace ' ', '-') $entry.Pin '10.0.405' $entry.RollForward $entry.Prerelease
         Assert-True ($run.Code -ne 0 -and $run.Calls.Count -eq 0) 'Invalid pin policy invoked a tool or passed.'
         Assert-True (-not [string]::IsNullOrWhiteSpace($run.Output)) 'Invalid configuration had no failure explanation.'
     }
 }
 Case 'Format failure remains nonzero while all four targets run' {
-    $run = Invoke-Style 'format-failure' '10.0.403' '10.0.403' 'disable' $false 23
+    $run = Invoke-Style 'format-failure' '10.0.405' '10.0.405' 'latestFeature' $false 23
     Assert-True ($run.Code -ne 0 -and @(Format-Calls $run).Count -eq 4) 'Native failure was lost or remaining targets did not run.'
 }
 Case 'Synthetic style checks preserve source bytes' {

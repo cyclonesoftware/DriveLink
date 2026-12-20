@@ -14,6 +14,12 @@ public class MountService
 
     public event EventHandler<MountStateChangedEventArgs>? MountStateChanged;
 
+    /// <summary>
+    /// Raised on a WinFsp thread when a file's queued writes could not be completed
+    /// after it was closed, so the copy on the server may be incomplete.
+    /// </summary>
+    public event EventHandler<DeferredWriteFailedEventArgs>? DeferredWriteFailed;
+
     public MountService(ConfigMergeService config) => _config = config;
 
     public bool IsMounted(string profileId) =>
@@ -40,6 +46,9 @@ public class MountService
                 var cacheTimeout = Math.Clamp(profile.CacheDurationSeconds, 0, 300) * 1000;
                 var fs   = new SftpFileSystem(profile, hideDotFiles);
                 fs.ConnectionLost += () => OnConnectionLost(profile.Id, fs);
+                fs.DeferredWriteFailed += (remotePath, _) =>
+                    DeferredWriteFailed?.Invoke(this, new DeferredWriteFailedEventArgs(
+                        profile.DisplayName, driveLetter, Path.GetFileName(remotePath)));
                 var host = new FileSystemHost(fs)
                 {
                     FileSystemName  = Branding.FileSystemName,
@@ -214,6 +223,20 @@ public class MountService
         MountStateChanged?.Invoke(this, new MountStateChangedEventArgs(state));
 
     private sealed record ActiveMount(SftpFileSystem Fs, FileSystemHost Host, MountState State);
+}
+
+public class DeferredWriteFailedEventArgs : EventArgs
+{
+    public string ConnectionName { get; }
+    public char DriveLetter { get; }
+    public string FileName { get; }
+
+    public DeferredWriteFailedEventArgs(string connectionName, char driveLetter, string fileName)
+    {
+        ConnectionName = connectionName;
+        DriveLetter = driveLetter;
+        FileName = fileName;
+    }
 }
 
 public class MountStateChangedEventArgs : EventArgs

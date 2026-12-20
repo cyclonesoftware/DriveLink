@@ -67,8 +67,8 @@ try {
         }
     }
     $sdk = (Read-Json (Join-Path $root 'global.json')).sdk
-    if ($sdk.version -cne '10.0.403' -or $sdk.rollForward -cne 'disable' -or
-        $sdk.allowPrerelease -isnot [bool] -or $sdk.allowPrerelease) { throw 'SSH.NET audit requires reviewed exact SDK 10.0.403.' }
+    if ($sdk.version -cne '10.0.405' -or $sdk.rollForward -cne 'latestFeature' -or
+        $sdk.allowPrerelease -isnot [bool] -or $sdk.allowPrerelease) { throw 'SSH.NET audit requires reviewed exact SDK 10.0.405.' }
     [xml]$project = Get-Content -LiteralPath (Join-Path $root 'DriveLink.csproj') -Raw
     $reference = $project.SelectSingleNode('/Project/ItemGroup/PackageReference[@Include="SSH.NET"]')
     if (-not $reference -or $reference.GetAttribute('Version') -cne '2026.0.0') {
@@ -88,15 +88,15 @@ try {
     $env:NUGET_HTTP_CACHE_PATH = Join-Path $scratch 'http-cache'
     Write-Host "SSH.NET audit raw evidence: $scratch"
     $version = @(& dotnet --version 2>&1)
-    if ($LASTEXITCODE -ne 0 -or ($version -join "`n").Trim() -cne $sdk.version) { throw 'Reviewed SDK 10.0.403 is unavailable.' }
+    if ($LASTEXITCODE -ne 0 -or ($version -join "`n").Trim() -cne $sdk.version) { throw 'Reviewed SDK 10.0.405 is unavailable.' }
     $version | Set-Content -LiteralPath (Join-Path $scratch 'sdk.txt')
     # Use the selected SDK's NuGet parser, not a partial reimplementation of ranges.
     $sdkList = @(& dotnet --list-sdks 2>&1)
     if ($LASTEXITCODE -ne 0) { throw 'SDK discovery failed.' }
     $sdkList | Set-Content -LiteralPath (Join-Path $scratch 'sdks.txt')
-    $sdkMatch = [regex]::Match(($sdkList -join "`n"), '(?m)^10\.0\.403\s+\[(.+)\]\s*$')
+    $sdkMatch = [regex]::Match(($sdkList -join "`n"), '(?m)^10\.0\.405\s+\[(.+)\]\s*$')
     if (-not $sdkMatch.Success) { throw 'Reviewed SDK parser location is unavailable.' }
-    $parser = Join-Path $sdkMatch.Groups[1].Value '10.0.403/NuGet.Versioning.dll'
+    $parser = Join-Path $sdkMatch.Groups[1].Value '10.0.405/NuGet.Versioning.dll'
     if (-not (Test-Path -LiteralPath $parser -PathType Leaf)) { throw 'Reviewed SDK NuGet version parser is unavailable.' }
     Add-Type -LiteralPath $parser
     # Refresh each graph explicitly before consuming it.

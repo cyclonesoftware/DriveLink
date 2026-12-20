@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Beta release fixes (2026-12-19)
+- Closing a file on a mounted drive now waits for its queued writes to reach the
+  server before Windows reports the close. If they fail, DriveLink logs
+  `DeferredWriteFailed` and shows a tray warning naming the file, instead of silently
+  leaving a truncated file. A slow but working link no longer has its writes cut off
+  after 30 seconds, and a stuck write can no longer crash the app and drop every drive.
+- Removed the explicit System.Text.Json 10.0.3 package (GHSA-jhxf-6qff-p2jg,
+  GHSA-mr7c-36pq-2g89). The self-contained build now ships runtime 10.0.16, and
+  publishing refuses an SDK that would bundle an older runtime.
+- `global.json` now asks for SDK 10.0.405 and rolls forward to newer 10.0 SDKs, so a
+  fresh clone builds with any current .NET 10 SDK. The check still requires 10.0.405.
+- `%ProgramData%\DriveLink\system.json` is ignored unless administrators own and
+  control it (`SystemConfigUntrusted` in the log). The MSI now creates that folder
+  locked to administrators. See the deployment guide for repairing existing folders.
+
 ### Licensing
 - Relicensed DriveLink, including the installer, ADMX/ADML templates and deployment
   documentation, under the MIT License, Copyright (c) 2026 Node804. Releases through

@@ -23,7 +23,7 @@ Case 'Reviewed dependency and SDK/VSTest contracts are current' {
     $package = $project.SelectSingleNode('/Project/ItemGroup/PackageReference[@Include="SSH.NET"]')
     Assert-True ($package.GetAttribute('Version') -ceq '2026.0.0') 'Expected patched SSH.NET 2026.0.0.'
     $pin = Get-Content (Join-Path $root 'global.json') -Raw | ConvertFrom-Json
-    Assert-True ($pin.sdk.version -ceq '10.0.403' -and $pin.sdk.rollForward -ceq 'disable' -and $pin.sdk.allowPrerelease -eq $false) 'Reviewed SDK pin changed.'
+    Assert-True ($pin.sdk.version -ceq '10.0.405' -and $pin.sdk.rollForward -ceq 'latestFeature' -and $pin.sdk.allowPrerelease -eq $false) 'Reviewed SDK pin changed.'
     [xml]$test = Get-Content (Join-Path $root 'tests/DriveLink.Import.Tests/DriveLink.Import.Tests.csproj') -Raw
     Assert-True ($test.Project.PropertyGroup.TargetFramework -contains 'net10.0-windows') 'Test target changed.'
     Assert-True ($test.Project.PropertyGroup.UseMicrosoftTestingPlatformRunner -contains 'false') 'VSTest contract changed.'
@@ -63,14 +63,14 @@ function global:dotnet {
     $argv = @($args)
     Add-Call 'dotnet' $argv
     $global:LASTEXITCODE = 0
-    if ($argv -contains '--version') { '10.0.403'; return }
-    if ($argv -contains '--list-sdks') { '10.0.403 [' + (Join-Path $env:SSHNET_FIXTURE_SDK 'sdk') + ']'; return }
+    if ($argv -contains '--version') { '10.0.405'; return }
+    if ($argv -contains '--list-sdks') { '10.0.405 [' + (Join-Path $env:SSHNET_FIXTURE_SDK 'sdk') + ']'; return }
     if ($argv -contains '--list-runtimes') {
-        'Microsoft.NETCore.App 10.0.14 [' + (Join-Path $env:SSHNET_FIXTURE_SDK 'shared/Microsoft.NETCore.App') + ']'
-        'Microsoft.WindowsDesktop.App 10.0.14 [' + (Join-Path $env:SSHNET_FIXTURE_SDK 'shared/Microsoft.WindowsDesktop.App') + ']'
+        'Microsoft.NETCore.App 10.0.16 [' + (Join-Path $env:SSHNET_FIXTURE_SDK 'shared/Microsoft.NETCore.App') + ']'
+        'Microsoft.WindowsDesktop.App 10.0.16 [' + (Join-Path $env:SSHNET_FIXTURE_SDK 'shared/Microsoft.WindowsDesktop.App') + ']'
         return
     }
-    if ($argv -contains '--info') { ".NET SDK:`n Version: 10.0.403`n Base Path: $(Join-Path $env:SSHNET_FIXTURE_SDK 'sdk/10.0.403')`nHost:`n Version: 10.0.14"; return }
+    if ($argv -contains '--info') { ".NET SDK:`n Version: 10.0.405`n Base Path: $(Join-Path $env:SSHNET_FIXTURE_SDK 'sdk/10.0.405')`nHost:`n Version: 10.0.16"; return }
     if ($env:SSHNET_FIXTURE_SCENARIO -eq 'native-failure') { $global:LASTEXITCODE=23; 'SYNTHETIC native failure'; return }
     if ($argv -contains 'restore') { 'SYNTHETIC successful current restore'; return }
     Get-Content (Join-Path $env:SSHNET_FIXTURE_APP 'audit-list.json') -Raw
@@ -115,7 +115,7 @@ exit $LASTEXITCODE
         $app = Join-Path $scratch ($Scenario + ' standalone app')
         $null = New-Item -ItemType Directory -Path (Join-Path $app 'scripts') -Force
         Get-ChildItem $PSScriptRoot -File | Where-Object Name -notlike 'test-*' | Copy-Item -Destination (Join-Path $app 'scripts')
-        Write-File (Join-Path $app 'global.json') '{"sdk":{"version":"10.0.403","rollForward":"disable","allowPrerelease":false}}'
+        Write-File (Join-Path $app 'global.json') '{"sdk":{"version":"10.0.405","rollForward":"latestFeature","allowPrerelease":false}}'
         $version = if ($Scenario -eq 'vulnerable') { '2025.1.0' } else { '2026.0.0' }
         Write-File (Join-Path $app 'DriveLink.csproj') ('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0-windows</TargetFramework><RuntimeIdentifier>win-x64</RuntimeIdentifier></PropertyGroup><ItemGroup><PackageReference Include="SSH.NET" Version="'+$version+'" /></ItemGroup></Project>')
         Write-File (Join-Path $app 'tests/DriveLink.Import.Tests/DriveLink.Import.Tests.csproj') '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0-windows</TargetFramework></PropertyGroup><ItemGroup><ProjectReference Include="../../DriveLink.csproj" /></ItemGroup></Project>'
@@ -143,7 +143,7 @@ exit $LASTEXITCODE
         $start.RedirectStandardError = $true
         foreach ($argument in @('-NoProfile','-NonInteractive','-File',$runner)) { $start.ArgumentList.Add($argument) }
         $start.Environment['SSHNET_FIXTURE_APP']=$app
-        $localSdk = Join-Path $root '.dotnet-home/dotnet/10.0.403'
+        $localSdk = Join-Path $root '.dotnet-home/dotnet/10.0.405'
         if (-not (Test-Path -LiteralPath $localSdk)) { $localSdk = Split-Path (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source }
         $start.Environment['SSHNET_FIXTURE_SDK']=$localSdk
         $start.Environment['SSHNET_FIXTURE_SCENARIO']=$Scenario

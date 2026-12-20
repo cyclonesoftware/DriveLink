@@ -10,8 +10,7 @@ self-contained build, redistributes the components below under their own license
 | BouncyCastle.Cryptography (via SSH.NET) | 2.7.0 | MIT | https://github.com/bcgit/bc-csharp |
 | Microsoft.Extensions.Logging.Abstractions (via SSH.NET) | 8.0.3 | MIT | https://github.com/dotnet/runtime |
 | CommunityToolkit.Mvvm | 8.4.0 | MIT | https://github.com/CommunityToolkit/dotnet |
-| System.Text.Json | 10.0.3 | MIT | https://github.com/dotnet/runtime |
-| .NET 10 runtime and Windows Desktop runtime (self-contained publish) | 10.0 | MIT | https://github.com/dotnet/runtime, https://github.com/dotnet/wpf, https://github.com/dotnet/winforms |
+| .NET 10 runtime and Windows Desktop runtime, including System.Text.Json (self-contained publish) | 10.0.16 or later | MIT | https://github.com/dotnet/runtime, https://github.com/dotnet/wpf, https://github.com/dotnet/winforms |
 
 Test fixtures under `tests/DriveLink.Import.Tests/Fixtures/SshNet/` come from SSH.NET
 and keep its MIT license in `SSH.NET-LICENSE.txt`.

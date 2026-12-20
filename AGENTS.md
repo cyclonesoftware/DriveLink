@@ -13,7 +13,7 @@ the application in Release and runs the configured isolated importer/security xU
 project with `dotnet test -c Release`. Fresh per-run TRX evidence supplies found,
 ran, failed and skipped counts; absent/invalid/empty results, native failures,
 failed or skipped tests fail the stage. Missing configuration explicitly reports
-zero counts and fails. It then runs separate read-only C# whitespace/style checks for both projects, using SDK 10.0.403 and --no-restore. Existing violations fail; raw JSON/output stays under ignored .dotnet-home/csharp-style/. It reports blocking broader quality, security,
+zero counts and fails. It then runs separate read-only C# whitespace/style checks for both projects, using the SDK pinned in global.json (10.0.405) and --no-restore. Existing violations fail; raw JSON/output stays under ignored .dotnet-home/csharp-style/. It reports blocking broader quality, security,
 locked-restore/toolchain and runtime gaps.
 It exits nonzero even when the build passes. Scratch stays under ignored
 `.dotnet-home/`; ordinary NuGet restore may fetch pinned dependencies. No parent
@@ -60,7 +60,7 @@ Use Microsoft .NET conventions with the project choices in the profile: four spa
 Allman braces, file-scoped namespaces, PascalCase public members, camelCase locals
 and `_camelCase` private instance fields. Preserve surrounding style and avoid
 unrelated reformatting while enforcement is introduced.
-`.editorconfig` and `scripts/check-csharp-style.ps1` cover C# whitespace and only IDE0005, IDE0011 and IDE0161. Naming, XAML, PowerShell and broader analysis remain gaps. `scripts/format-csharp.ps1 -Path <explicit C# files>` has no bulk default; checks never repair source. App and importer tests target .NET 10 with exact SDK 10.0.403 selected on PATH; see [local SDK setup](docs/plans/net10-migration.md#using-the-verified-local-sdk). Build/test success does not establish UI, DPAPI, native WinFsp, mounting or customer Windows compatibility.
+`.editorconfig` and `scripts/check-csharp-style.ps1` cover C# whitespace and only IDE0005, IDE0011 and IDE0161. Naming, XAML, PowerShell and broader analysis remain gaps. `scripts/format-csharp.ps1 -Path <explicit C# files>` has no bulk default; checks never repair source. App and importer tests target .NET 10 with SDK 10.0.405 (global.json; newer 10.0 feature bands build, the check requires 10.0.405); see [local SDK setup](docs/plans/net10-migration.md#using-the-verified-local-sdk). Build/test success does not establish UI, DPAPI, native WinFsp, mounting or customer Windows compatibility.
 
 - `Services/MountService.cs`: mount lifecycle and auto-connect orchestration.
 - `Services/SftpFileSystem.cs`: WinFsp contracts, read-only guards and host-key trust.

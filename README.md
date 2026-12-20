@@ -85,7 +85,7 @@ live in this repository.
 
 | Requirement | Notes |
 |---|---|
-| [.NET 10 SDK 10.0.403](https://dotnet.microsoft.com/download/dotnet/10.0) | Matches `global.json`. See [local SDK setup](docs/plans/net10-migration.md#using-the-verified-local-sdk). |
+| [.NET 10 SDK 10.0.405 or a newer 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) | `global.json` asks for 10.0.405 and rolls forward to newer 10.0 feature bands. `scripts\check.ps1` requires exactly 10.0.405. A self-contained publish refuses any SDK that bundles a .NET runtime older than 10.0.16 (System.Text.Json advisories). See [local SDK setup](docs/plans/net10-migration.md#using-the-verified-local-sdk). |
 | WiX v4 toolset | Only for the installer: `dotnet tool install -g wix`. The WiX SDK and extensions restore from NuGet on build. WiX compatibility with the .NET 10 publish is unverified. |
 | [WinFsp](https://winfsp.dev/) | Installed on the build machine to run or verify mounts. |
 

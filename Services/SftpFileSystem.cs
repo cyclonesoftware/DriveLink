@@ -31,6 +31,7 @@ public class SftpFileSystem : FileSystemBase
     private readonly TimeSpan _negCacheTtl;
     private readonly TimeSpan _connectionTimeout;
     private readonly TimeSpan _operationTimeout;
+    private readonly TimeSpan _writeStallTimeout;
     private volatile string? _hostKeyMismatchMessage;
 
     // ── Dropped-connection detection ───────────────────────────────────────────
@@ -49,6 +50,13 @@ public class SftpFileSystem : FileSystemBase
     /// detected to have dropped while mounted. Subscribers should not block.
     /// </summary>
     public event Action? ConnectionLost;
+
+    /// <summary>
+    /// Raised (on a WinFsp thread) when queued writes to a file could not be completed
+    /// after its last handle closed: the file on the server may be incomplete. The
+    /// arguments are the remote path and the failure. Subscribers should not block.
+    /// </summary>
+    public event Action<string, Exception>? DeferredWriteFailed;
 
     // ── Caches ───────────────────────────────────────────────────────────────
     //
@@ -81,6 +89,9 @@ public class SftpFileSystem : FileSystemBase
         _negCacheTtl = TimeSpan.FromSeconds(Math.Min(cacheSeconds, 10));
         _connectionTimeout = TimeSpan.FromSeconds(Math.Clamp(profile.ConnectionTimeoutSeconds, 1, 300));
         _operationTimeout = TimeSpan.FromSeconds(Math.Clamp(profile.OperationTimeoutSeconds, 5, 600));
+        // A healthy write completes or times out within the operation timeout, so a
+        // write-behind that makes no progress for longer than this is stuck.
+        _writeStallTimeout = _operationTimeout + TimeSpan.FromSeconds(15);
     }
 
     // ── Per-handle context ────────────────────────────────────────────────────
@@ -120,6 +131,7 @@ public class SftpFileSystem : FileSystemBase
         // write path never has to issue an FSTAT round-trip (SftpFileStream.Length
         // flushes and stats the server).  -1 = not yet known.
         private long _knownLength = -1;
+        private bool _wroteThroughPrimary;
 
         // Base FileInfo captured at Open/Create so Write can return an updated
         // result (just the new size) without a GetAttributes round-trip.
@@ -137,6 +149,7 @@ public class SftpFileSystem : FileSystemBase
         // Small files that only ever get one or two writes never ramp past a single
         // worker, so they don't pay for the extra handles.
         private readonly int _maxWriteWorkers;
+        private readonly TimeSpan _writeStallTimeout;
         private SftpWriteBehind? _writeBehind;
 
         /// <summary>
@@ -145,11 +158,13 @@ public class SftpFileSystem : FileSystemBase
         /// and never read/write, so deferring the connection avoids exhausting
         /// the pool during directory browsing and bulk copy operations.
         /// </summary>
-        public FileContext(SftpClientPool pool, string path, int maxWriteWorkers = 1)
+        public FileContext(SftpClientPool pool, string path, int maxWriteWorkers,
+            TimeSpan writeStallTimeout)
         {
             _pool = pool;
             _path = path;
             _maxWriteWorkers = Math.Max(1, maxWriteWorkers);
+            _writeStallTimeout = writeStallTimeout;
         }
 
         /// <summary>
@@ -157,12 +172,13 @@ public class SftpFileSystem : FileSystemBase
         /// because we know data will be written right away.
         /// </summary>
         public FileContext(SftpClientPool pool, string path, int maxWriteWorkers,
-            Func<SftpClient, SftpFileStream> openStream)
+            TimeSpan writeStallTimeout, Func<SftpClient, SftpFileStream> openStream)
         {
             _pool   = pool;
             _lease  = pool.Acquire();
             _path   = path;
             _maxWriteWorkers = Math.Max(1, maxWriteWorkers);
+            _writeStallTimeout = writeStallTimeout;
             _stream = openStream(_lease.Value.Client);
         }
 
@@ -282,7 +298,8 @@ public class SftpFileSystem : FileSystemBase
         /// </summary>
         public SftpWriteBehind AcquireWriteBehindUnsafe()
             => _writeBehind ??= new SftpWriteBehind(
-                   _pool, _path, _maxWriteWorkers, _knownLength < 0 ? 0 : _knownLength);
+                   _pool, _path, _maxWriteWorkers, _knownLength < 0 ? 0 : _knownLength,
+                   _writeStallTimeout);
 
         /// <summary>Blocks until all queued async writes are written and flushed. Must be called under Lock.</summary>
         public void DrainWriteBehind() => _writeBehind?.DrainPending();
@@ -300,6 +317,7 @@ public class SftpFileSystem : FileSystemBase
             if (stream.Position != offset)
                 stream.Seek(offset, SeekOrigin.Begin);
             stream.Write(data, 0, count);
+            _wroteThroughPrimary = true;
             long end = offset + count;
             if (end > _knownLength) _knownLength = end;
         }
@@ -329,6 +347,30 @@ public class SftpFileSystem : FileSystemBase
         {
             _writeBehind?.DrainPending();
             _stream?.Flush();
+        }
+
+        /// <summary>
+        /// Writes every queued block and flushes the primary handle, keeping the handles
+        /// open. Called when the last user handle closes (WinFsp Cleanup). Returns whether
+        /// the handle wrote anything, and the first failure, if any. Never throws.
+        /// </summary>
+        public (bool Wrote, Exception? Error) CompletePendingWrites()
+        {
+            lock (Lock)
+            {
+                if (_disposed) return (false, null);
+                bool wrote = _writeBehind != null || _wroteThroughPrimary;
+                Exception? error = null;
+                if (_writeBehind != null)
+                {
+                    _knownLength = Math.Max(_knownLength, _writeBehind.KnownLength);
+                    error = _writeBehind.Complete();
+                    _writeBehind = null;
+                }
+                try { _stream?.Flush(); }
+                catch (Exception ex) { error ??= ex; }
+                return (wrote, error);
+            }
         }
 
         public void Dispose()
@@ -679,7 +721,7 @@ public class SftpFileSystem : FileSystemBase
             // round-trip per file, serialised over a single SSH channel = seconds of delay.
             if (!attrs.IsDirectory)
             {
-                var ctx = new FileContext(_pool, path, WriteWorkers);
+                var ctx = new FileContext(_pool, path, WriteWorkers, _writeStallTimeout);
                 ctx.SetBaseInfo(fileInfo);   // seed size/timestamps for cheap write results
                 fileDesc = ctx;
             }
@@ -739,7 +781,7 @@ public class SftpFileSystem : FileSystemBase
             {
                 // Open eagerly for Create — creating the file server-side now so the
                 // async write-behind workers can open their own write handles to it.
-                fileDesc = new FileContext(_pool, path, WriteWorkers, client =>
+                fileDesc = new FileContext(_pool, path, WriteWorkers, _writeStallTimeout, client =>
                 {
                     try   { return client.Open(path, FileMode.Create, FileAccess.ReadWrite); }
                     catch { return client.Open(path, FileMode.Create, FileAccess.Write); }
@@ -1145,7 +1187,21 @@ public class SftpFileSystem : FileSystemBase
     // CanDelete only checks permission; the real work belongs here.
     public override void Cleanup(object fileNode, object fileDesc, string fileName, uint flags)
     {
-        if ((flags & CleanupDelete) == 0) return;
+        if ((flags & CleanupDelete) == 0)
+        {
+            // The last user handle is closing: finish queued writes now, while the
+            // caller's CloseHandle is still waiting, rather than later in Close where a
+            // failure could only be discarded.
+            if (fileDesc is FileContext closing)
+            {
+                var (wrote, error) = closing.CompletePendingWrites();
+                if (wrote)
+                    InvalidateFileOnly((string)fileNode);
+                if (error != null)
+                    ReportDeferredWriteFailure((string)fileNode, error);
+            }
+            return;
+        }
         if (_readOnly) return;
 
         var path = (string)fileNode;  // fileNode is already the remote path (set in Open/Create)
@@ -1167,6 +1223,16 @@ public class SftpFileSystem : FileSystemBase
             InvalidateCache(path);
         }
         catch { /* Cleanup must never throw — WinFsp has no way to handle it */ }
+    }
+
+    private void ReportDeferredWriteFailure(string remotePath, Exception error)
+    {
+        LoggingService.Warn("DeferredWriteFailed",
+            $"Queued writes to {Path.GetFileName(remotePath)} could not be completed; " +
+            $"the file on the server may be incomplete. {error.GetType().Name}: {error.Message}",
+            _profile);
+        try { DeferredWriteFailed?.Invoke(remotePath, error); }
+        catch { /* Cleanup must never throw */ }
     }
 
     public override int Rename(object fileNode, object fileDesc,

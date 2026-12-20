@@ -177,8 +177,30 @@ machine.  Users can see and mount them but cannot edit or delete them.
 
 **File location:** `C:\ProgramData\DriveLink\system.json`
 
-The MSI installs a template on first install and **never overwrites it on upgrade**, so
-admin customisations survive version bumps.
+The MSI creates `C:\ProgramData\DriveLink` but does not install or overwrite a
+`system.json`, so admin customisations survive version bumps. Start from
+[`system.template.json`](system.template.json).
+
+**Only administrator-controlled files are loaded.** Standard users can create files
+under ProgramData. To stop one user from planting connections for everyone else,
+DriveLink ignores `system.json` unless both of the following hold:
+
+- its owner is SYSTEM, Administrators, TrustedInstaller or a direct member of the local
+  Administrators group (or the signed-in user, which affects only that user), and
+- no account other than those, the owner or the signed-in user has write, delete,
+  change-permissions or take-ownership access to it.
+
+The MSI creates the folder owned by Administrators, with full control for SYSTEM and
+Administrators and read access for Users, so files that GPO, Intune or an administrator
+copies into it qualify. An ignored file is logged as `SystemConfigUntrusted` with the
+reason. If the folder was created some other way, repair it from an elevated prompt:
+
+```powershell
+icacls "$env:ProgramData\DriveLink" /setowner *S-1-5-32-544 /T
+icacls "$env:ProgramData\DriveLink" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX" /T
+```
+
+Registry and ADMX settings are unaffected: only administrators can write `HKLM`.
 
 **Deploy the real file via GPO File Preferences:**
 

@@ -25,7 +25,7 @@ changes presented as tests or tooling.
 
 | Concern | Proposed mechanism | Current evidence / remaining choice |
 |---|---|---|
-| Toolchain | Approved SDK in `global.json`; pinned analysis/tool versions | Exact 10.0.403 pinned, roll-forward disabled and prerelease false; verified local ZIP supplies Desktop Runtime 10.0.14; full reproducibility, publishing/native/customer OS proof remain gaps |
+| Toolchain | Approved SDK in `global.json`; pinned analysis/tool versions | 10.0.405 pinned with latestFeature roll-forward and prerelease false (2026-12-19: 10.0.403 bundled the vulnerable runtime 10.0.14); checks require exactly 10.0.405, which bundles runtime 10.0.16; full reproducibility, publishing/native/customer OS proof remain gaps |
 | Dependencies | NuGet integrity lock files, locked restore, publisher/identity/build-behavior review | Direct versions exist; committed locks and review evidence absent |
 | C# format | SDK `dotnet format --verify-no-changes`; separate fix operation | Separate whitespace/style check on both projects with --no-restore; only IDE0005/IDE0011/IDE0161; legacy violations block, naming/broader lint pending |
 | C# analysis/types | Compiler, nullable analysis, explicit SDK analysis level and rule severities | Nullable enabled; analysis configuration/fail policy pending |

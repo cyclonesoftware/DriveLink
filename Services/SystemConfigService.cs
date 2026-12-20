@@ -78,23 +78,8 @@ public class SystemConfigService
 
     public void Load()
     {
-        // ── Step 1: load from system.json ────────────────────────────────
-        if (File.Exists(ConfigPath))
-        {
-            try
-            {
-                var json = File.ReadAllText(ConfigPath);
-                Config = JsonSerializer.Deserialize<SystemConfig>(json, JsonOptions) ?? new SystemConfig();
-            }
-            catch
-            {
-                Config = new SystemConfig();
-            }
-        }
-        else
-        {
-            Config = new SystemConfig();
-        }
+        // ── Step 1: load from system.json, only if administrators control it ─
+        Config = LoadSystemJson(ConfigPath, SystemConfigTrust.Check);
 
         // ── Step 1b: apply ADMX-enforced policy overrides ────────────────
         // SOFTWARE\Policies\DriveLink is written by the DriveLink ADMX template
@@ -222,6 +207,41 @@ public class SystemConfigService
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Reads a managed system.json. A missing file, a file that is not controlled by
+    /// administrators (see <see cref="SystemConfigTrust"/>), or invalid JSON all yield a
+    /// default <see cref="SystemConfig"/>. An untrusted file is never parsed; the refusal
+    /// is logged with its reason, never the file's contents.
+    /// </summary>
+    internal static SystemConfig LoadSystemJson(string path,
+        Func<string, SystemConfigTrustResult> trustCheck)
+    {
+        if (!File.Exists(path))
+        {
+            return new SystemConfig();
+        }
+
+        var trust = trustCheck(path);
+        if (!trust.IsTrusted)
+        {
+            LoggingService.Warn("SystemConfigUntrusted",
+                $"Ignoring {Path.GetFileName(path)} because it is not controlled by administrators: " +
+                $"{trust.Reason} Make the file and its folder owned by Administrators and writable " +
+                "only by administrators; see the deployment guide.");
+            return new SystemConfig();
+        }
+
+        try
+        {
+            var json = File.ReadAllText(path);
+            return JsonSerializer.Deserialize<SystemConfig>(json, JsonOptions) ?? new SystemConfig();
+        }
+        catch
+        {
+            return new SystemConfig();
+        }
+    }
 
     /// <summary>
     /// Marks every connection as system-owned and inherits the global
