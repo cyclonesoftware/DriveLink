@@ -20,5 +20,9 @@ happened. Report security problems privately, as described in [SECURITY.md](SECU
 
 ## License
 
-By submitting a contribution you agree that it is licensed under the
-[MIT License](LICENSE) of this project.
+DriveLink is licensed under the [GNU AGPL-3.0](LICENSE), Copyright (C) 2026 Cyclone
+Software, and is also offered under commercial licences. By submitting a contribution
+you confirm that you have the right to submit it, and you grant Cyclone Software a
+perpetual, worldwide, non-exclusive, royalty-free, irrevocable licence to use, modify
+and distribute it under the AGPL-3.0 and under any other licence, including commercial
+licences. You keep the copyright in your contribution.

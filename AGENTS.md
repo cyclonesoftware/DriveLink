@@ -87,5 +87,6 @@ conformance harness (`tests/DriveLink.Conformance/`). There is no parent checkou
 Do not commit `bin/`, `obj/`, `publish/`, the downloaded `Installer/winfsp-*.msi`
 or other generated build output.
 
-The license is MIT (Copyright (c) 2026 Node804). Releases through 2026.06.26 were
-PolyForm Perimeter 1.0.0. Keep THIRD-PARTY-NOTICES.md current when dependencies change.
+The license is AGPL-3.0-only (Copyright (C) 2026 Cyclone Software), also offered
+commercially. Releases through 2026.06.26 were PolyForm Perimeter 1.0.0. New
+dependencies must be AGPL-compatible and fit the WinFsp FLOSS exception. Keep THIRD-PARTY-NOTICES.md current when dependencies change.

@@ -1,6 +1,6 @@
 # DriveLink
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
 Map remote SFTP servers as Windows drive letters — browse them in Explorer, open files
 in any application, and have them available every time you log in.
@@ -292,9 +292,16 @@ direction are by human maintainers.
 
 ## License
 
-DriveLink is free and open source under the [MIT License](LICENSE) — Copyright (c) 2026
-Node804. Releases up to and including 2026.06.26 were published under PolyForm Perimeter
-1.0.0; later releases are MIT.
+Copyright (C) 2026 Cyclone Software.
+
+DriveLink is free software: you can redistribute it and/or modify it under the terms
+of the [GNU Affero General Public License](LICENSE) as published by the Free Software
+Foundation, version 3 (AGPL-3.0-only). It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+or FITNESS FOR A PARTICULAR PURPOSE. See the licence for details.
+
+Commercial licences for use outside the AGPL terms are available from Cyclone Software.
+Releases up to and including 2026.06.26 were published under PolyForm Perimeter 1.0.0.
 
 DriveLink is built on [SSH.NET](https://github.com/sshnet/SSH.NET) and
 [WinFsp](https://github.com/winfsp/winfsp). WinFsp - Windows File System Proxy,

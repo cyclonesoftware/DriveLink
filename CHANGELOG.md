@@ -36,8 +36,12 @@
 
 ### Licensing
 - Relicensed DriveLink, including the installer, ADMX/ADML templates and deployment
-  documentation, under the MIT License, Copyright (c) 2026 Node804. Releases through
-  v2026.06.26 remain under PolyForm Perimeter 1.0.0.
+  documentation, under the GNU Affero General Public License version 3
+  (AGPL-3.0-only), Copyright (C) 2026 Cyclone Software. Commercial licences are
+  available from Cyclone Software. Releases through v2026.06.26 remain under PolyForm
+  Perimeter 1.0.0.
+- Contributions now grant Cyclone Software the right to distribute them under the
+  AGPL-3.0 and commercial licences (see CONTRIBUTING.md).
 - Added the WinFsp copyright notice and repository link to the About window and
   THIRD-PARTY-NOTICES.md, as the WinFsp FLOSS exception requires.
 - Replaced the About window's sponsor and white-label links with source-code and

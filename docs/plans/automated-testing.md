@@ -229,6 +229,6 @@ separate context.
 
 - Test-only tools: Toxiproxy, FlaUI, Windows OpenSSH Server on runners, and a
   self-hosted performance and soak machine (hardware, isolation, who maintains it).
-- CI host. The repository is not public yet, and the licence and hosting decision is
-  pending.
+- CI host. The repository is not public yet (licence decided: AGPL-3.0); the hosting
+  decision is pending.
 - Performance thresholds (15% nightly, 10% release) and soak limits (20 MB per hour).

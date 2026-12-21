@@ -1,6 +1,7 @@
 # Third-party notices
 
-DriveLink is MIT licensed (see [LICENSE](LICENSE)). It uses and, in its installer and
+DriveLink is licensed under the GNU AGPL-3.0 (see [LICENSE](LICENSE)), Copyright (C)
+2026 Cyclone Software. It uses and, in its installer and
 self-contained build, redistributes the components below under their own licenses.
 
 | Component | Version | License | Source |
@@ -26,13 +27,14 @@ redistribute the unmodified WinFsp installer. The exception applies only while t
 software:
 
 1. is distributed under a license meeting the Free Software Definition or the Open
-   Source Definition (DriveLink uses MIT);
+   Source Definition (DriveLink uses the GNU AGPL-3.0);
 2. shows the WinFsp copyright notice above and a link to the WinFsp repository in its
    user interface (DriveLink's About window) and in user-facing documentation;
 3. is not linked or distributed with proprietary (non-FLOSS) software.
 
 **If you redistribute a modified or rebranded DriveLink under a proprietary license,
-or bundle it with proprietary software, the WinFsp exception no longer covers you.**
+including a commercial licence from Cyclone Software instead of the AGPL-3.0, or bundle
+it with proprietary software, the WinFsp exception no longer covers you.**
 You then need GPLv3 compliance or a commercial WinFsp license from its author. Keep
 the WinFsp notice in the About window in any build you distribute.
 

@@ -34,7 +34,7 @@ public static class Branding
     // Shown only when AppName has not been overridden by a custom brand.
     public const string GetInvolvedText   = "Like " + AppName + "? Get Involved.";
     public const string SponsorLabel      = "Source code on GitHub";
-    public const string SponsorDesc       = "DriveLink is free and open source under the MIT License";
+    public const string SponsorDesc       = "DriveLink is free and open source under the GNU AGPL-3.0";
     public const string WhiteLabelLabel   = "Report an issue";
     public const string WhiteLabelDesc    = "Bug reports and feature requests are welcome";
 }
