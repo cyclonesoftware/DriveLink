@@ -34,7 +34,7 @@ redacted log capture; they do not exercise
 mounting, UI, registry/default AppData configuration, DPAPI or live SFTP.
 The check also runs the synthetic acceptance fixtures
 (`scripts/test-application-test-runner.ps1`, `test-csharp-style.ps1`,
-`test-sshnet-security.ps1`, `test-net10-migration.ps1`), parses the installer,
+`test-sshnet-security.ps1`, `test-net10-migration.ps1`, `test-sign-config.ps1`), parses the installer,
 ADMX/ADML and `deploy/system.template.json` for XML/JSON syntax, and builds the
 conformance harness without running it. These are separate from application coverage.
 Report exact commands/results, skipped checks and remaining verification limits.
@@ -64,8 +64,10 @@ unrelated reformatting while enforcement is introduced.
 
 - `Services/MountService.cs`: mount lifecycle and auto-connect orchestration.
 - `Services/SftpFileSystem.cs`: WinFsp contracts, read-only guards and host-key trust.
-- `Services/SystemConfigService.cs`: global and connection-specific configuration
-  precedence differ; consult its contract before changes.
+- `Services/SystemConfigService.cs`, `ManagedConfig*.cs` and `SignedConfig.cs`: IT-managed
+  configuration is applied only from a document signed by a key pinned in HKLM; Group
+  Policy values win over it. Never accept unsigned or credential-bearing managed
+  configuration; see docs/specs/signed-managed-configuration.md before changes.
 - `Services/ConfigMergeService.cs` and `UserConfigService.cs`: merged profiles and
   persistence; preserve boundaries between managed settings and per-user secrets.
 - `ViewModels/` and `Views/`: MVVM/UI behavior; preserve WPF thread affinity.

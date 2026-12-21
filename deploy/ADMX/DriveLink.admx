@@ -27,9 +27,9 @@
   if a value is absent it falls back to HKLM\SOFTWARE\DriveLink\ (the installer
   scaffold / GPO Registry Preferences path).
 
-  Individual connections (HKLM\SOFTWARE\DriveLink\Connections\) are managed
-  via GPO Registry Preferences — they cannot be expressed as ADMX policies
-  because each connection requires a dynamic subkey with multiple values.
+  Connections and other managed settings are delivered as one signed
+  configuration document (see deploy/README.md). These policies point clients
+  at that document, pin the keys allowed to sign it, and lock settings.
 -->
 <policyDefinitions
     xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions"
@@ -127,6 +127,52 @@
       </elements>
     </policy>
 
+    <!-- ── Connections: Configuration signing keys ─────────────────── -->
+    <!--
+      Sets HKLM\SOFTWARE\Policies\DriveLink\ConfigSigningKeys (REG_MULTI_SZ).
+      One or two base64 P-256 public keys (two allow rotation). Managed
+      configuration is applied only when signed by one of them.
+    -->
+    <policy
+        name="ConfigSigningKeys"
+        class="Machine"
+        displayName="$(string.ConfigSigningKeys_Name)"
+        explainText="$(string.ConfigSigningKeys_Explain)"
+        presentation="$(presentation.ConfigSigningKeys)"
+        key="SOFTWARE\Policies\DriveLink">
+      <parentCategory ref="DriveLink_Connections"/>
+      <supportedOn ref="SUPPORTED_WIN10"/>
+      <elements>
+        <multiText id="ConfigSigningKeys_Value"
+                   valueName="ConfigSigningKeys"
+                   required="true"
+                   maxStrings="2"/>
+      </elements>
+    </policy>
+
+    <!-- ── Connections: Configuration refresh interval ─────────────── -->
+    <!--
+      Sets HKLM\SOFTWARE\Policies\DriveLink\ConfigRefreshMinutes (REG_DWORD).
+      How often a running client checks for a new signed document (5–1440).
+    -->
+    <policy
+        name="ConfigRefreshMinutes"
+        class="Machine"
+        displayName="$(string.ConfigRefreshMinutes_Name)"
+        explainText="$(string.ConfigRefreshMinutes_Explain)"
+        presentation="$(presentation.ConfigRefreshMinutes)"
+        key="SOFTWARE\Policies\DriveLink">
+      <parentCategory ref="DriveLink_Connections"/>
+      <supportedOn ref="SUPPORTED_WIN10"/>
+      <elements>
+        <decimal id="ConfigRefreshMinutes_Value"
+                 valueName="ConfigRefreshMinutes"
+                 required="true"
+                 minValue="5"
+                 maxValue="1440"/>
+      </elements>
+    </policy>
+
     <!-- ── Branding: Support URL ──────────────────────────────────── -->
     <!--
       Sets HKLM\SOFTWARE\Policies\DriveLink\SupportUrl (REG_SZ).
@@ -181,7 +227,7 @@
       Enabled  — users may reassign the drive letter of any system connection
                  that has AllowDriveLetterOverride set (the per-connection flag).
       Disabled — the drive-letter field is locked; users cannot change it.
-      Not configured — the setting is read from system.json
+      Not configured — the setting is read from the signed managed configuration
                        (allowUserDriveLetterOverride, default: true).
     -->
     <policy
@@ -206,7 +252,7 @@
       Sets HKLM\SOFTWARE\Policies\DriveLink\HideDotFiles (REG_DWORD).
       When enabled, files and directories whose name starts with '.' are
       hidden from all mounted drives and cannot be opened or created.
-      When disabled or not configured the setting is read from system.json.
+      When not configured the setting is read from the signed managed configuration.
     -->
     <policy
         name="HideDotFiles"
@@ -228,11 +274,10 @@
     <!-- ── Connections: Remote configuration URL ──────────────────── -->
     <!--
       Sets HKLM\SOFTWARE\Policies\DriveLink\ConfigUrl (REG_SZ).
-      Must be a valid https:// URL.  When set, the app downloads the remote
-      system.json in the background after startup and merges its connections
-      into the live list (URL wins on conflicting connection IDs).
-      If not configured the app checks HKLM\SOFTWARE\DriveLink\ConfigUrl,
-      then the configUrl field inside %ProgramData%\DriveLink\system.json.
+      An https:// or file:// address of the signed configuration document.
+      If not configured the app checks HKLM\SOFTWARE\DriveLink\ConfigUrl
+      (installer property), then uses %ProgramData%\DriveLink\system.json.
+      Documents are applied only if signed by a key in ConfigSigningKeys.
     -->
     <policy
         name="ConfigUrl"

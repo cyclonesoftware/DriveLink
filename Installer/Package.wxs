@@ -20,11 +20,20 @@
     </StandardDirectory>
 
     <!--
-      %ProgramData%\DriveLink holds the managed system.json. Standard users can create
-      folders under ProgramData, so create this one locked down: owned by
-      Administrators, full control for SYSTEM and Administrators, read-only for Users,
-      not inheriting ProgramData's create-files grant. DriveLink ignores a system.json
-      that a non-administrator owns or can modify (SystemConfigTrust).
+      Managed configuration bootstrap. Pass CONFIGURL (https:// or file:// address of the
+      signed configuration document) and CONFIGSIGNINGKEYS (one or two base64 P-256
+      public keys, separated by ";") on the msiexec command line, or bake them into a
+      transform. They are written to HKLM\SOFTWARE\DriveLink; Group Policy values under
+      HKLM\SOFTWARE\Policies\DriveLink take precedence. See deploy/README.md.
+    -->
+    <Property Id="CONFIGURL" Secure="yes"/>
+    <Property Id="CONFIGSIGNINGKEYS" Secure="yes"/>
+
+    <!--
+      %ProgramData%\DriveLink is the default location of the signed system.json. DriveLink
+      trusts that document only by its signature, but the folder is still created locked
+      down as defence in depth: owned by Administrators, full control for SYSTEM and
+      Administrators, read-only for Users, not inheriting ProgramData's create-files grant.
     -->
     <StandardDirectory Id="CommonAppDataFolder">
       <Directory Id="MANAGEDCONFIGFOLDER" Name="DriveLink"/>
@@ -38,6 +47,8 @@
       <ComponentGroupRef Id="AppFiles"/>
       <ComponentRef Id="BrandingRegistryScaffold"/>
       <ComponentRef Id="ManagedConfigFolder"/>
+      <ComponentRef Id="ManagedConfigUrl"/>
+      <ComponentRef Id="ManagedConfigSigningKeys"/>
       <ComponentRef Id="StartMenuShortcut"/>
     </Feature>
 
@@ -46,6 +57,14 @@
         <RegistryValue Name="AppName" Value="$(var.AppName)" Type="string" KeyPath="yes"/>
         <RegistryValue Name="SupportUrl" Value="$(var.AppUrl)" Type="string"/>
       </RegistryKey>
+    </Component>
+
+    <Component Id="ManagedConfigUrl" Directory="INSTALLFOLDER" Guid="*" Condition="CONFIGURL">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\DriveLink" Name="ConfigUrl" Value="[CONFIGURL]" Type="string" KeyPath="yes"/>
+    </Component>
+
+    <Component Id="ManagedConfigSigningKeys" Directory="INSTALLFOLDER" Guid="*" Condition="CONFIGSIGNINGKEYS">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\DriveLink" Name="ConfigSigningKeys" Value="[CONFIGSIGNINGKEYS]" Type="string" KeyPath="yes"/>
     </Component>
 
     <Component Id="ManagedConfigFolder" Directory="MANAGEDCONFIGFOLDER" Guid="6f0d6a52-3c1e-4c55-9b0b-6c2a1f7d4e21">

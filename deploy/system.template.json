@@ -1,6 +1,7 @@
 {
   "hideDotFiles": false,
   "allowUserDriveLetterOverride": true,
+  "refreshMinutes": 15,
   "connections": [
     {
       "id": "example-server-1",

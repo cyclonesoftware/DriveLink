@@ -17,6 +17,23 @@
   control it (`SystemConfigUntrusted` in the log). The MSI now creates that folder
   locked to administrators. See the deployment guide for repairing existing folders.
 
+### Signed managed configuration (2026-12-21)
+- IT-managed connections and settings now arrive as one signed document. DriveLink
+  applies it only when it is signed by a key an administrator pinned with Group Policy
+  or the `CONFIGSIGNINGKEYS` MSI property, so it can be published on an HTTPS server,
+  a file share (`file://`) or in `%ProgramData%\DriveLink\system.json`. Create keys and
+  sign with `scripts/sign-config.ps1`; see the deployment guide.
+- Documents carry a serial (older ones are refused) and an optional expiry. Password
+  and passphrase fields are removed from managed configuration.
+- The last accepted document is cached per user, so managed drives are available
+  offline. DriveLink checks for a new document every 15 minutes (configurable), after
+  sleep and when the network returns, and updates the list without a restart; mounted
+  drives keep their settings until reconnected, with a tray notice.
+- Replaced: the per-connection registry tree `HKLM\SOFTWARE\DriveLink\Connections`,
+  unsigned `system.json` files, the folder-ownership check on `system.json`, and the
+  separate merge rules for remote configuration. New Group Policy settings:
+  Configuration signing keys and Configuration refresh interval.
+
 ### Licensing
 - Relicensed DriveLink, including the installer, ADMX/ADML templates and deployment
   documentation, under the MIT License, Copyright (c) 2026 Node804. Releases through

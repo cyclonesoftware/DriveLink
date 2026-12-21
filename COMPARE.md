@@ -177,9 +177,9 @@ designed from the ground up for managed enterprise environments.
 
 | Feature | SSHFS-Win Manager | DriveLink |
 |---|---|---|
-| IT-managed server connections (system.json) | ❌ | ✅ |
+| IT-managed server connections (signed managed configuration) | ❌ | ✅ |
 | Users cannot modify server host/port/path | ❌ | ✅ `IsSystem` lock |
-| GPO file deployment for system config | ❌ | ✅ `NeverOverwrite` on system.json |
+| Central, signed config over HTTPS, file share or GPO file deployment | ❌ | ✅ |
 | GPO registry branding | ❌ | ✅ `HKLM\SOFTWARE\DriveLink` |
 | Custom app name (white-label) | ❌ | ✅ `AppName` registry value |
 | Custom tray icon | ❌ | ✅ `AppIcon` registry value |
@@ -195,7 +195,7 @@ designed from the ground up for managed enterprise environments.
 DriveLink separates configuration into two layers:
 
 ```
-%ProgramData%\DriveLink\system.json   ← IT-controlled (deployed via GPO/MSI)
+Signed managed configuration          ← IT-controlled (HTTPS, file share or %ProgramData%)
 %AppData%\DriveLink\user.json         ← User-controlled (personal connections + overrides)
 ```
 
@@ -210,7 +210,7 @@ Computer Configuration
   → Preferences
     → Windows Settings
       → Files
-        → system.json → %ProgramData%\DriveLink\system.json
+        → signed system.json → %ProgramData%\DriveLink\system.json
     → Registry
       → HKLM\SOFTWARE\DriveLink\AppName    = "Your Company Drive Mapper"
       → HKLM\SOFTWARE\DriveLink\AboutText  = "..."
@@ -231,7 +231,7 @@ Computer Configuration
 | Per-machine install | ❌ Per-user only | ✅ `Scope="perMachine"` |
 | Upgrade handling | Manual uninstall/reinstall | ✅ `MajorUpgrade` (automatic) |
 | Downgrade protection | ❌ | ✅ |
-| system.json protected from upgrades | N/A | ✅ `NeverOverwrite="yes"` |
+| Managed configuration survives upgrades | N/A | ✅ |
 | SCCM / Intune Win32 app | ❌ | ✅ |
 | Start Menu shortcut | ❌ | ✅ |
 | Add/Remove Programs entry | Basic | ✅ With icon and support URL |
@@ -292,7 +292,7 @@ Electron (Chromium + Node.js)
 
 ```
 WPF (.NET 8)
-  ├── ConfigMergeService (system.json + user.json → MergedConnections)
+  ├── ConfigMergeService (signed managed config + user.json → MergedConnections)
   ├── BrandingService    (HKLM registry → AppName, AppIcon, AboutText)
   ├── MountService
   │     └── SftpFileSystem (FileSystemBase — WinFsp callback interface)
