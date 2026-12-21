@@ -57,10 +57,10 @@ public partial class App : Application
         // Apply user log retention preference (affects LoggingService cleanup).
         LoggingService.RetentionDays = _config.LogRetentionDays;
 
-        // Fire-and-forget background refresh from the remote ConfigUrl (if configured).
-        // The synchronous Load() above has already populated the connection list from local
-        // sources so the UI is ready immediately; this just overlays any remote changes.
-        _ = _config.StartRemoteRefreshAsync();
+        // Fire-and-forget check of the signed managed configuration (if configured), then
+        // periodic refresh. Load() above already applied the verified cached copy, so the
+        // UI is ready immediately; a newer accepted document updates the list in place.
+        _ = _config.StartManagedConfigRefreshAsync();
 
         _tray = new TrayService(_config, _mountService, ShowMainWindow, () =>
         {
@@ -91,6 +91,7 @@ public partial class App : Application
         IsShuttingDown = true;
         _mountService?.UnmountAll();
         _tray?.Dispose();
+        _config?.Dispose();
         _singleInstanceMutex?.ReleaseMutex();
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);

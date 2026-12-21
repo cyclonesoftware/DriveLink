@@ -115,6 +115,11 @@ internal sealed class SftpWriteBehind : IDisposable
 
 ### Managed configuration trust (CFG)
 
+> **Superseded (2026-12-21).** The ownership check below was replaced by signature
+> verification in [signed-managed-configuration.md](signed-managed-configuration.md)
+> (RET-2). `SystemConfigTrust` and `SystemConfigTrustTests.cs` were removed; CFG-6
+> (the locked-down MSI folder) remains as defence in depth.
+
 Contract (`DriveLink.Services`):
 
 ```csharp

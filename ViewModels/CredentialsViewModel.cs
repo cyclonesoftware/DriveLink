@@ -20,7 +20,7 @@ public class CredentialsViewModel : INotifyPropertyChanged
     private bool _hostKeyFingerprintCleared;
     private SecretStorageMode _secretStorageMode = SecretStorageMode.Save;
 
-    // ── Read-only connection info (set by IT in system.json) ────────────────
+    // ── Read-only connection info (set by IT in managed configuration) ────────────────
 
     public string ProfileId   { get; }
     public string DisplayName { get; }

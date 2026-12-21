@@ -33,6 +33,7 @@ public class TrayService : IDisposable
         _icon.Click += (_, _) => _showMainWindow();
         _mounts.MountStateChanged += OnMountStateChanged;
         _mounts.DeferredWriteFailed += OnDeferredWriteFailed;
+        _config.ManagedConnectionsChanged += OnManagedConnectionsChanged;
 
         RebuildMenu();
     }
@@ -221,10 +222,34 @@ public class TrayService : IDisposable
         });
     }
 
+    // Raised on the UI thread. A mounted drive keeps its old settings until the user
+    // reconnects it (REFRESH-4), so say once which mounted drives are affected.
+    private void OnManagedConnectionsChanged(IReadOnlyList<(string Id, string DisplayName)> changed)
+    {
+        if (App.IsShuttingDown)
+        {
+            return;
+        }
+
+        var mounted = changed.Where(c => _mounts.IsMounted(c.Id)).Select(c => c.DisplayName).ToList();
+        if (mounted.Count == 0)
+        {
+            return;
+        }
+
+        _icon.ShowBalloonTip(
+            timeout: 10_000,
+            tipTitle: $"{_config.AppName} — Connection settings changed",
+            tipText: $"IT changed {string.Join(", ", mounted)}. The change applies when you " +
+                     "disconnect and reconnect.",
+            tipIcon: ToolTipIcon.Info);
+    }
+
     public void Dispose()
     {
         _mounts.MountStateChanged -= OnMountStateChanged;
         _mounts.DeferredWriteFailed -= OnDeferredWriteFailed;
+        _config.ManagedConnectionsChanged -= OnManagedConnectionsChanged;
         _icon.Visible = false;
         _icon.Dispose();
     }

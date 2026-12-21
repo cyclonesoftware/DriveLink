@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -111,17 +112,68 @@ public class MainViewModel : INotifyPropertyChanged
         foreach (var p in _config.MergedConnections)
             Connections.Add(new ConnectionViewModel(p, _mounts, _config.SetAutoConnect));
 
+        // Connections mirrors MergedConnections index for index, so managed configuration
+        // updates (inserts, in-place replacements, resets) keep the list order.
         _config.MergedConnections.CollectionChanged += (_, e) =>
         {
-            if (e.NewItems != null)
-                foreach (ConnectionProfile p in e.NewItems)
-                    Connections.Add(new ConnectionViewModel(p, _mounts, _config.SetAutoConnect));
+            switch (e.Action)
+            {
+                case NotifyCollectionChangedAction.Reset:
+                    Connections.Clear();
+                    foreach (var p in _config.MergedConnections)
+                    {
+                        Connections.Add(new ConnectionViewModel(p, _mounts, _config.SetAutoConnect));
+                    }
+
+                    return;
+
+                case NotifyCollectionChangedAction.Replace when e.OldItems != null && e.NewItems != null:
+                    for (var i = 0; i < e.NewItems.Count; i++)
+                    {
+                        var old = (ConnectionProfile)e.OldItems[i]!;
+                        var index = Connections.ToList().FindIndex(c => c.Id == old.Id);
+                        var replacement = new ConnectionViewModel((ConnectionProfile)e.NewItems[i]!, _mounts, _config.SetAutoConnect);
+                        if (index >= 0)
+                        {
+                            Connections[index] = replacement;
+                        }
+                        else
+                        {
+                            Connections.Add(replacement);
+                        }
+                    }
+
+                    return;
+            }
+
             if (e.OldItems != null)
+            {
                 foreach (ConnectionProfile p in e.OldItems)
                 {
                     var vm = Connections.FirstOrDefault(c => c.Id == p.Id);
-                    if (vm != null) Connections.Remove(vm);
+                    if (vm != null)
+                    {
+                        Connections.Remove(vm);
+                    }
                 }
+            }
+
+            if (e.NewItems != null)
+            {
+                var insertAt = e.NewStartingIndex;
+                foreach (ConnectionProfile p in e.NewItems)
+                {
+                    var vm = new ConnectionViewModel(p, _mounts, _config.SetAutoConnect);
+                    if (insertAt >= 0 && insertAt <= Connections.Count)
+                    {
+                        Connections.Insert(insertAt++, vm);
+                    }
+                    else
+                    {
+                        Connections.Add(vm);
+                    }
+                }
+            }
         };
 
         ToggleMountCommand = new AsyncRelayCommand<ConnectionViewModel>(async vm =>

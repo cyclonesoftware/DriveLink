@@ -83,7 +83,7 @@ public static class LoggingService
         sb.AppendLine();
         sb.AppendLine("Configuration");
         sb.AppendLine($"- Connections loaded: {config.MergedConnections.Count}");
-        sb.AppendLine($"- Remote config URL configured: {config.HasRemoteConfigUrl}");
+        sb.AppendLine($"- Managed configuration configured: {config.HasManagedConfig}");
         sb.AppendLine($"- Hide dot-files default: {config.HideDotFiles}");
         sb.AppendLine($"- Log retention days: {config.LogRetentionDays}");
         sb.AppendLine($"- User drive-letter overrides allowed: {config.SystemConfig.AllowUserDriveLetterOverride}");

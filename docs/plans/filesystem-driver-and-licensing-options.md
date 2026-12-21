@@ -1,7 +1,9 @@
 # File-system driver and licensing options
 
-- **Status:** Decision support, 2026-12-19. Nothing here is decided, and the licence
-  files are unchanged. This is not legal advice: have counsel confirm the licence
+- **Status:** Decision support, 2026-12-19. **Licence decided 2026-12-21:** the core
+  app is AGPL-3.0-only, Copyright (C) 2026 Cyclone Software, with commercial licences,
+  a paid branded installer and a separate configuration server as the paid offering.
+  The file-system driver options below remain open. This is not legal advice: have counsel confirm the licence
   conclusions before a commercial launch.
 - **Question:** DriveLink may become a commercial product. Which file-system layer, and
   which licence model, fit that?

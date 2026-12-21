@@ -49,7 +49,8 @@ try {
             @{ Name = 'Application test runner acceptance fixtures (not application coverage)'; File = 'test-application-test-runner.ps1' },
             @{ Name = 'C# style acceptance fixtures (not application coverage)'; File = 'test-csharp-style.ps1' },
             @{ Name = 'SSH.NET security acceptance fixtures (not live transport coverage)'; File = 'test-sshnet-security.ps1' },
-            @{ Name = '.NET 10 migration acceptance fixtures (static metadata)'; File = 'test-net10-migration.ps1' })) {
+            @{ Name = '.NET 10 migration acceptance fixtures (static metadata)'; File = 'test-net10-migration.ps1' },
+            @{ Name = 'Managed configuration signing script fixtures (disposable keys)'; File = 'test-sign-config.ps1' })) {
         Invoke-Stage $fixture.Name {
             & pwsh -NoProfile -File (Join-Path $PSScriptRoot $fixture.File) | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "$($fixture.File) failed with exit code $LASTEXITCODE" }

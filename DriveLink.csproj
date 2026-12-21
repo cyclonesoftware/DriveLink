@@ -10,7 +10,7 @@
     <AssemblyName>DriveLink</AssemblyName>
     <RootNamespace>DriveLink</RootNamespace>
     <ApplicationIcon>Resources\app-icon-blue.ico</ApplicationIcon>
-    <Version>2026.06.26</Version>
+    <Version>2026.12.21</Version>
 	<RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <!-- Lowest runtime a self-contained publish may bundle; see RequirePatchedBundledRuntime. -->
     <MinimumBundledRuntimeVersion>10.0.16</MinimumBundledRuntimeVersion>
@@ -36,6 +36,11 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <PackageReference Include="SSH.NET" Version="2026.0.0" />
     <PackageReference Include="winfsp.net" Version="2.1.25156" />
+  </ItemGroup>
+
+  <!-- Ship the licence and notices with every build and installer. -->
+  <ItemGroup>
+    <None Update="LICENSE;THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -10,7 +10,7 @@ namespace DriveLink.Services;
 /// System connections come first, locked from deletion, with optional drive letter override.
 /// User connections follow, fully editable.
 /// </summary>
-public class ConfigMergeService
+public class ConfigMergeService : IDisposable
 {
     private readonly SystemConfigService _system;
     private readonly UserConfigService   _user;
@@ -22,9 +22,9 @@ public class ConfigMergeService
     public string? AppIconPath => _branding.AppIcon;
     public string? AboutText  => _branding.AboutText;
     public string? SupportUrl => _branding.SupportUrl;
-    public bool HasRemoteConfigUrl => _system.RemoteConfigUrl is not null;
+    public bool HasManagedConfig => _system.IsManaged;
 
-    /// <summary>The resolved system-level config (after ADMX + remote merge).</summary>
+    /// <summary>The managed configuration in effect (signed document plus Group Policy).</summary>
     public SystemConfig SystemConfig => _system.Config;
 
     /// <summary>
@@ -81,6 +81,7 @@ public class ConfigMergeService
         _user     = user;
         _branding = branding;
         _syncContext = SynchronizationContext.Current;
+        _system.Applied += OnManagedConfigApplied;
     }
 
     // -------------------------------------------------------------------------
@@ -88,7 +89,14 @@ public class ConfigMergeService
     // -------------------------------------------------------------------------
 
     /// <summary>
-    /// Raised (on an arbitrary thread) when the background remote config download starts.
+    /// Raised on the UI thread when a newly accepted managed configuration changed or
+    /// removed connections. Each entry is the connection ID and its previous display name.
+    /// Mounted drives keep their old settings until reconnected (REFRESH-4).
+    /// </summary>
+    public event Action<IReadOnlyList<(string Id, string DisplayName)>>? ManagedConnectionsChanged;
+
+    /// <summary>
+    /// Raised (on an arbitrary thread) when the startup managed configuration check starts.
     /// Subscribers should marshal to the UI thread before updating UI state.
     /// </summary>
     public event Action? RemoteRefreshStarted;
@@ -108,37 +116,119 @@ public class ConfigMergeService
         _user.Load();
         Rebuild();
         LoggingService.Info("ConfigLoadCompleted",
-            $"Loaded {MergedConnections.Count} merged connection(s); remote config configured={HasRemoteConfigUrl}.");
+            $"Loaded {MergedConnections.Count} merged connection(s); managed configuration configured={HasManagedConfig}.");
     }
 
     /// <summary>
-    /// Downloads the remote system.json (if a ConfigUrl is configured) and merges
-    /// the result into the live connection list.  Safe to fire-and-forget from the
-    /// startup path — any error is swallowed silently and the local config is kept.
-    /// Raises <see cref="RemoteRefreshStarted"/> and <see cref="RemoteRefreshCompleted"/>
-    /// so the UI can display a brief "syncing" indicator.
+    /// Starts the managed configuration check and periodic refresh (if configured). Safe to
+    /// fire-and-forget from the startup path: failures keep the configuration in effect.
+    /// Only this first check raises <see cref="RemoteRefreshStarted"/> and
+    /// <see cref="RemoteRefreshCompleted"/>; background checks are silent (REFRESH-6).
+    /// Accepted documents update the list through the manager's Applied event.
     /// </summary>
-    public async Task StartRemoteRefreshAsync()
+    public async Task StartManagedConfigRefreshAsync()
     {
-        if (_system.RemoteConfigUrl is null) return;
+        if (!_system.IsManaged)
+        {
+            return;
+        }
 
         RemoteRefreshStarted?.Invoke();
-        LoggingService.Info("RemoteConfigRefreshStarted", "Refreshing remote system config.");
         try
         {
-            var applied = await _system.MergeRemoteAsync().ConfigureAwait(false);
-            await RunOnCapturedContextAsync(Rebuild).ConfigureAwait(false);
-            LoggingService.Info("RemoteConfigRefreshCompleted",
-                $"Remote config refresh completed; applied={applied}; merged connections={MergedConnections.Count}.");
+            _system.StartRefresh();
+            await _system.PendingCheck.ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            // Silent — local config is already loaded and displayed.
-            LoggingService.Error("RemoteConfigRefreshFailed", "Remote config refresh failed; keeping local config.", ex);
+            LoggingService.Error("ManagedConfigStartFailed", "Managed configuration check failed; keeping the configuration in effect.", ex);
         }
         finally
         {
             RemoteRefreshCompleted?.Invoke();
+        }
+    }
+
+    public void Dispose()
+    {
+        _system.Applied -= OnManagedConfigApplied;
+        _system.Dispose();
+    }
+
+    private void OnManagedConfigApplied(object? sender, ManagedConfigAppliedEventArgs e)
+    {
+        _ = ApplyManagedChangeAsync(e);
+    }
+
+    private async Task ApplyManagedChangeAsync(ManagedConfigAppliedEventArgs e)
+    {
+        try
+        {
+            await RunOnCapturedContextAsync(() => ApplyManagedChange(e)).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LoggingService.Error("ManagedConfigApplyFailed", "Could not update the connection list from managed configuration.", ex);
+        }
+    }
+
+    /// <summary>
+    /// Updates the system connections in place: unchanged connections keep their objects
+    /// (and the user's credentials), changed and added ones are replaced or inserted in the
+    /// document's order, removed ones disappear. User connections are untouched.
+    /// </summary>
+    private void ApplyManagedChange(ManagedConfigAppliedEventArgs e)
+    {
+        var replaced = new HashSet<string>(e.AddedIds.Concat(e.ChangedIds), StringComparer.OrdinalIgnoreCase);
+        var desired = _system.Config.Connections;
+        var desiredIds = new HashSet<string>(desired.Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
+
+        var notice = MergedConnections
+            .Where(c => c.IsSystem && (!desiredIds.Contains(c.Id) || e.ChangedIds.Contains(c.Id, StringComparer.OrdinalIgnoreCase)))
+            .Select(c => (c.Id, c.DisplayName))
+            .ToList();
+
+        foreach (var stale in MergedConnections.Where(c => c.IsSystem && !desiredIds.Contains(c.Id)).ToList())
+        {
+            MergedConnections.Remove(stale);
+        }
+
+        for (var i = 0; i < desired.Count; i++)
+        {
+            var next = desired[i];
+            var existingIndex = IndexOf(next.Id);
+            if (existingIndex >= 0 && !replaced.Contains(next.Id))
+            {
+                var existing = MergedConnections[existingIndex];
+                existing.AllowDriveLetterOverride = next.AllowDriveLetterOverride;
+                if (existingIndex != i)
+                {
+                    MergedConnections.RemoveAt(existingIndex);
+                    MergedConnections.Insert(i, existing);
+                }
+
+                continue;
+            }
+
+            ApplyUserOverlay(next);
+            if (existingIndex == i)
+            {
+                MergedConnections[i] = next;
+            }
+            else
+            {
+                if (existingIndex >= 0)
+                {
+                    MergedConnections.RemoveAt(existingIndex);
+                }
+
+                MergedConnections.Insert(i, next);
+            }
+        }
+
+        if (notice.Count > 0)
+        {
+            ManagedConnectionsChanged?.Invoke(notice);
         }
     }
 
@@ -177,48 +267,53 @@ public class ConfigMergeService
         // System connections first
         foreach (var conn in _system.Config.Connections)
         {
-            // Clear any credentials that may have been baked into system.json — credentials
-            // are always supplied by the user and stored in user.json (see UserCredential).
-            conn.Username                      = string.Empty;
-            conn.PasswordEncrypted             = null;
-            conn.PrivateKeyPath                = null;
-            conn.PrivateKeyPassphraseEncrypted = null;
-            conn.SecretStorageMode             = SecretStorageMode.Save;
-
-            // Apply the user's credentials for this system connection (if set).
-            var cred = _user.Config.Credentials.FirstOrDefault(c => c.ProfileId == conn.Id);
-            if (cred != null)
-            {
-                conn.Username                      = cred.Username                      ?? string.Empty;
-                conn.PasswordEncrypted             = cred.PasswordEncrypted;
-                conn.PrivateKeyPath                = cred.PrivateKeyPath;
-                conn.PrivateKeyPassphraseEncrypted = cred.PrivateKeyPassphraseEncrypted;
-                conn.SecretStorageMode             = cred.SecretStorageMode;
-                if (cred.HostKeyFingerprint != null)
-                {
-                    conn.HostKeyFingerprint = string.IsNullOrWhiteSpace(cred.HostKeyFingerprint)
-                        ? null
-                        : cred.HostKeyFingerprint;
-                }
-            }
-
-            // Apply user drive letter override if permitted.
-            if (conn.AllowDriveLetterOverride &&
-                _user.Config.DriveLetterOverrides.TryGetValue(conn.Id, out var letter))
-            {
-                conn.PreferredDriveLetter = letter;
-            }
-
-            // Apply user auto-connect override if set.
-            if (_user.Config.AutoConnectOverrides.TryGetValue(conn.Id, out var autoConnect))
-                conn.AutoConnect = autoConnect;
-
+            ApplyUserOverlay(conn);
             MergedConnections.Add(conn);
         }
 
         // User connections (credentials are stored directly on the profile).
         foreach (var conn in _user.Config.Connections)
             MergedConnections.Add(conn);
+    }
+
+    /// <summary>Applies the user's credentials and overrides to a managed connection.</summary>
+    private void ApplyUserOverlay(ConnectionProfile conn)
+    {
+        // Clear any credentials that may have been baked into managed configuration —
+        // credentials are always supplied by the user and stored in user.json.
+        conn.Username                      = string.Empty;
+        conn.PasswordEncrypted             = null;
+        conn.PrivateKeyPath                = null;
+        conn.PrivateKeyPassphraseEncrypted = null;
+        conn.SecretStorageMode             = SecretStorageMode.Save;
+
+        // Apply the user's credentials for this system connection (if set).
+        var cred = _user.Config.Credentials.FirstOrDefault(c => c.ProfileId == conn.Id);
+        if (cred != null)
+        {
+            conn.Username                      = cred.Username                      ?? string.Empty;
+            conn.PasswordEncrypted             = cred.PasswordEncrypted;
+            conn.PrivateKeyPath                = cred.PrivateKeyPath;
+            conn.PrivateKeyPassphraseEncrypted = cred.PrivateKeyPassphraseEncrypted;
+            conn.SecretStorageMode             = cred.SecretStorageMode;
+            if (cred.HostKeyFingerprint != null)
+            {
+                conn.HostKeyFingerprint = string.IsNullOrWhiteSpace(cred.HostKeyFingerprint)
+                    ? null
+                    : cred.HostKeyFingerprint;
+            }
+        }
+
+        // Apply user drive letter override if permitted.
+        if (conn.AllowDriveLetterOverride &&
+            _user.Config.DriveLetterOverrides.TryGetValue(conn.Id, out var letter))
+        {
+            conn.PreferredDriveLetter = letter;
+        }
+
+        // Apply user auto-connect override if set.
+        if (_user.Config.AutoConnectOverrides.TryGetValue(conn.Id, out var autoConnect))
+            conn.AutoConnect = autoConnect;
     }
 
     // -------------------------------------------------------------------------

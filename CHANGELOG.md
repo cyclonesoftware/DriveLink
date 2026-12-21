@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2026.12.21
 
 ### Beta release fixes (2026-12-19)
 - Closing a file on a mounted drive now waits for its queued writes to reach the
@@ -17,10 +17,38 @@
   control it (`SystemConfigUntrusted` in the log). The MSI now creates that folder
   locked to administrators. See the deployment guide for repairing existing folders.
 
+### Signed managed configuration (2026-12-21)
+- IT-managed connections and settings now arrive as one signed document. DriveLink
+  applies it only when it is signed by a key an administrator pinned with Group Policy
+  or the `CONFIGSIGNINGKEYS` MSI property, so it can be published on an HTTPS server,
+  a file share (`file://`) or in `%ProgramData%\DriveLink\system.json`. Create keys and
+  sign with `scripts/sign-config.ps1`; see the deployment guide.
+- Documents carry a serial (older ones are refused) and an optional expiry. Password
+  and passphrase fields are removed from managed configuration.
+- The last accepted document is cached per user, so managed drives are available
+  offline. DriveLink checks for a new document every 15 minutes (configurable), after
+  sleep and when the network returns, and updates the list without a restart; mounted
+  drives keep their settings until reconnected, with a tray notice.
+- Replaced: the per-connection registry tree `HKLM\SOFTWARE\DriveLink\Connections`,
+  unsigned `system.json` files, the folder-ownership check on `system.json`, and the
+  separate merge rules for remote configuration. New Group Policy settings:
+  Configuration signing keys and Configuration refresh interval.
+
+### Build and release (2026-12-21)
+- Added GitHub Actions: checks and installer builds for pull requests and `master`, and
+  draft releases from version tags. See Releasing in the README.
+- The MSI is now one self-contained file. Before, the app files were in a separate
+  `cab1.cab` that had to stay beside it.
+- Builds and installers now include `LICENSE` and `THIRD-PARTY-NOTICES.md`.
+
 ### Licensing
 - Relicensed DriveLink, including the installer, ADMX/ADML templates and deployment
-  documentation, under the MIT License, Copyright (c) 2026 Node804. Releases through
-  v2026.06.26 remain under PolyForm Perimeter 1.0.0.
+  documentation, under the GNU Affero General Public License version 3
+  (AGPL-3.0-only), Copyright (C) 2026 Cyclone Software. Commercial licences are
+  available from Cyclone Software. Releases through v2026.06.26 remain under PolyForm
+  Perimeter 1.0.0.
+- Contributions now grant Cyclone Software the right to distribute them under the
+  AGPL-3.0 and commercial licences (see CONTRIBUTING.md).
 - Added the WinFsp copyright notice and repository link to the About window and
   THIRD-PARTY-NOTICES.md, as the WinFsp FLOSS exception requires.
 - Replaced the About window's sponsor and white-label links with source-code and

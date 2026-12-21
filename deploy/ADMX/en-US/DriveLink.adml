@@ -102,14 +102,12 @@ connection that has its per-connection AllowDriveLetterOverride flag set.
 
 Enabled  — users can choose their own drive letter in the application UI.
 Disabled — the drive-letter field is read-only; users cannot change it.
-Not configured — the setting is read from the IT-managed configuration
-                 file (%ProgramData%\DriveLink\system.json,
-                 key: allowUserDriveLetterOverride, default: true).
+Not configured — the setting is read from the signed managed configuration
+                 (key: allowUserDriveLetterOverride, default: true).
 
-Note: this is a global flag.  Individual connections can also restrict
-drive-letter changes via their own AllowDriveLetterOverride registry
-value (HKLM\SOFTWARE\DriveLink\Connections\{id}\AllowDriveLetterOverride).
-A connection-level restriction cannot be overridden by this policy.
+Note: this is a global flag.  Individual connections in the signed managed
+configuration can also restrict drive-letter changes with their own
+allowDriveLetterOverride value.
 
 Registry value written when enabled or disabled:
   HKLM\SOFTWARE\Policies\DriveLink\AllowUserDriveLetterOverride  (REG_DWORD)
@@ -130,9 +128,8 @@ created through the mounted drive letter.
 
 Enabled  — dot-files are hidden on all connections.
 Disabled — all files are visible (default Linux behaviour).
-Not configured — the setting is read from the IT-managed configuration
-                 file (%ProgramData%\DriveLink\system.json,
-                 key: hideDotFiles, default: false).
+Not configured — the setting is read from the signed managed configuration
+                 (key: hideDotFiles, default: false).
 
 This is an application-wide setting that applies to every mounted
 connection.  It cannot be overridden per-connection.
@@ -144,34 +141,61 @@ Registry value written when enabled or disabled:
       </string>
 
       <!-- ── Connections: Remote configuration URL ──────────────────── -->
-      <string id="ConfigUrl_Name">Remote configuration URL</string>
+      <string id="ConfigUrl_Name">Managed configuration address</string>
       <string id="ConfigUrl_Explain">
-Sets an HTTPS URL from which DriveLink downloads a remote system.json after startup.
+Sets where DriveLink reads its signed managed configuration: the connections and
+settings IT manages for every user of this computer.
 
-The remote file is fetched in the background — the app starts immediately from the
-local system.json and the connection list updates silently once the download completes.
-A brief "Syncing remote config…" indicator is shown in the connection list while the
-download is in progress.
+Accepts an https:// URL, or a file:// address for a local path or a file share
+(for example file://fileserver/it/drivelink.json). If this policy is not configured,
+DriveLink checks HKLM\SOFTWARE\DriveLink\ConfigUrl (set by the installer property
+CONFIGURL), then uses %ProgramData%\DriveLink\system.json.
 
-Merge behaviour:
-  • Remote connections with the same ID as a registry-deployed connection are ignored
-    (registry always takes priority).
-  • Remote connections replace local system.json connections with the same ID.
-  • Remote connections not present locally are appended to the connection list.
-  • The remote AllowUserDriveLetterOverride value is applied; this policy setting
-    (if also configured) re-applies afterwards and always takes final precedence.
+DriveLink applies a document only if it is signed by a key in the "Configuration
+signing keys" policy (or the installer property CONFIGSIGNINGKEYS). Because trust
+comes from the signature, the document can be stored anywhere. Create keys and sign
+documents with scripts/sign-config.ps1; see the deployment guide.
 
-The URL must start with https://.  http:// URLs are silently rejected.
-
-On any error (network timeout, HTTP error, invalid JSON) the local config is kept
-without showing an error to the user.
-
-If this policy is not configured, the application checks:
-  1. HKLM\SOFTWARE\DriveLink\ConfigUrl  (registry preference)
-  2. The configUrl field in %ProgramData%\DriveLink\system.json  (bootstrap scenario)
+DriveLink checks for a new document at startup, then every 15 minutes (see the
+"Configuration refresh interval" policy), after the computer wakes from sleep, and
+when the network returns. The last accepted document is cached per user, so managed
+drives are available offline. A document that is unreachable, invalid, older than
+the last one accepted, or expired is not applied, and the configuration already in
+effect is kept.
 
 Registry value written when enabled:
   HKLM\SOFTWARE\Policies\DriveLink\ConfigUrl  (REG_SZ)
+      </string>
+
+      <!-- ── Connections: Configuration signing keys ────────────────── -->
+      <string id="ConfigSigningKeys_Name">Configuration signing keys</string>
+      <string id="ConfigSigningKeys_Explain">
+The public keys allowed to sign DriveLink's managed configuration. Enter one or two
+keys, one per line, each the base64 text that scripts/sign-config.ps1 -NewKey
+prints. Use two keys while rotating from an old key to a new one.
+
+Managed configuration is never applied without a signing key. Keep the private key
+secret: anyone who has it can change the connections every DriveLink user sees.
+
+If this policy is not configured, DriveLink uses HKLM\SOFTWARE\DriveLink\ConfigSigningKeys
+(set by the installer property CONFIGSIGNINGKEYS).
+
+Registry value written when enabled:
+  HKLM\SOFTWARE\Policies\DriveLink\ConfigSigningKeys  (REG_MULTI_SZ)
+      </string>
+
+      <!-- ── Connections: Configuration refresh interval ────────────── -->
+      <string id="ConfigRefreshMinutes_Name">Configuration refresh interval</string>
+      <string id="ConfigRefreshMinutes_Explain">
+How often, in minutes, a running DriveLink checks for a new signed managed
+configuration. Allowed values are 5 to 1440. Each wait varies by up to 20% so that
+computers do not all check at once.
+
+If this policy is not configured, the interval comes from the signed document's
+refreshMinutes value, or is 15 minutes.
+
+Registry value written when enabled:
+  HKLM\SOFTWARE\Policies\DriveLink\ConfigRefreshMinutes  (REG_DWORD)
       </string>
 
     </stringTable>
@@ -212,8 +236,16 @@ Registry value written when enabled:
 
       <presentation id="ConfigUrl">
         <textBox refId="ConfigUrl_Value">
-          <label>Configuration URL (https://):</label>
+          <label>Signed configuration address (https:// or file://):</label>
         </textBox>
+      </presentation>
+
+      <presentation id="ConfigSigningKeys">
+        <multiTextBox refId="ConfigSigningKeys_Value">Public keys (one or two, one per line):</multiTextBox>
+      </presentation>
+
+      <presentation id="ConfigRefreshMinutes">
+        <decimalTextBox refId="ConfigRefreshMinutes_Value" defaultValue="15">Minutes between checks:</decimalTextBox>
       </presentation>
 
     </presentationTable>

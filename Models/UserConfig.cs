@@ -15,7 +15,7 @@ public class UserConfig
     public Dictionary<string, bool> AutoConnectOverrides { get; set; } = new();
 
     // Per-user credentials for system-defined connections (username + key/password).
-    // IT defines the server details in system.json; each user stores their own auth here.
+    // IT defines the server details in the signed managed configuration; each user stores their own auth here.
     public List<UserCredential> Credentials { get; set; } = new();
 
     // User preference for default dot-file visibility (true = hide .files by default).

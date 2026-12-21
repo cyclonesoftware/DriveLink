@@ -68,8 +68,9 @@ Add, each needing only small behaviour-preserving seams:
   EOF; read-only mounts refusing every mutating callback; dot-file hiding; Cleanup
   completing write-behind and raising `DeferredWriteFailed` (WB-6); and rename-replace
   never deleting the destination when the rename cannot succeed.
-- **Configuration precedence.** Registry, system.json, remote URL and user settings,
-  using an injected registry reader and HTTP handler. This needs no real HKLM.
+- **Configuration precedence.** Group Policy, the signed managed configuration and
+  user settings, using an injected registry reader and HTTP handler. This needs no real
+  HKLM. Unit coverage is in docs/specs/signed-managed-configuration.md.
 - **User config durability.** Atomic save (temp file and replace) and refusing to
   overwrite an unreadable config. Both are in the review's lower-priority notes.
 - **ViewModels.** Connect, Reconnect, Ask-at-connect and Duplicate flows with a fake
@@ -183,9 +184,11 @@ On disposable VMs (Windows 10 22H2, Windows 11 24H2, Server 2022 and 2025):
 - Install, upgrade from 2026.06.26, repair and uninstall, silently and interactively.
 - Assert that `%ProgramData%\DriveLink` exists, is owned by Administrators, has the
   protected DACL, and survives uninstall when it contains `system.json`.
-- Apply ADMX policies and registry connections; assert they appear in the app.
-- A standard user plants a `system.json` in an unlocked folder; the other user's app
-  ignores it and logs `SystemConfigUntrusted`.
+- Apply ADMX policies and a signed managed configuration; assert its connections
+  appear in the app, and that the MSI properties CONFIGURL and CONFIGSIGNINGKEYS are
+  written.
+- A standard user plants an unsigned or wrongly signed `system.json`; the other
+  user's app ignores it and logs `ManagedConfigRejected`.
 
 ### L8: UI smoke
 
@@ -226,6 +229,6 @@ separate context.
 
 - Test-only tools: Toxiproxy, FlaUI, Windows OpenSSH Server on runners, and a
   self-hosted performance and soak machine (hardware, isolation, who maintains it).
-- CI host. The repository is not public yet, and the licence and hosting decision is
-  pending.
+- CI host. The repository is not public yet (licence decided: AGPL-3.0); the hosting
+  decision is pending.
 - Performance thresholds (15% nightly, 10% release) and soak limits (20 MB per hour).

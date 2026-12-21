@@ -29,8 +29,8 @@
 
   <PropertyGroup>
     <OutputType>Bundle</OutputType>
-    <!-- Same MSI-safe mapping as the package: app 2026.06.26 → 26.6.26. -->
-    <Version>26.6.26</Version>
+    <!-- Same MSI-safe mapping as the package: app 2026.12.21 → 26.12.21. -->
+    <Version>26.12.21</Version>
     <!-- Branding: override with -p:AppName="Client Name" -p:AppUrl="https://..." -->
     <AppName Condition="'$(AppName)' == ''">DriveLink</AppName>
     <AppUrl  Condition="'$(AppUrl)'  == ''">https://github.com/node804/DriveLink</AppUrl>

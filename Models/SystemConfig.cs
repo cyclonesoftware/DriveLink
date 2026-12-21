@@ -9,12 +9,9 @@ public class SystemConfig
     public List<ConnectionProfile> Connections { get; set; } = new();
 
     /// <summary>
-    /// Optional HTTPS URL pointing to a remote system.json.
-    /// When set (via registry or this field), the app downloads the remote file in the
-    /// background and merges its connections on top of the local config.
-    /// Bootstrap scenario: deploy a minimal system.json that only sets this field;
-    /// the full connection list is then managed centrally via the URL.
-    /// Priority: ADMX policy key > registry preference key > this field.
+    /// Ignored and always null after loading. Only the administrator's registry setting
+    /// (Group Policy or installer) chooses where managed configuration comes from; a
+    /// signed document cannot redirect it (SIG-6).
     /// </summary>
     public string? ConfigUrl { get; set; }
 }
