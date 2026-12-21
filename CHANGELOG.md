@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2026.12.21
 
 ### Beta release fixes (2026-12-19)
 - Closing a file on a mounted drive now waits for its queued writes to reach the
@@ -33,6 +33,13 @@
   unsigned `system.json` files, the folder-ownership check on `system.json`, and the
   separate merge rules for remote configuration. New Group Policy settings:
   Configuration signing keys and Configuration refresh interval.
+
+### Build and release (2026-12-21)
+- Added GitHub Actions: checks and installer builds for pull requests and `master`, and
+  draft releases from version tags. See Releasing in the README.
+- The MSI is now one self-contained file. Before, the app files were in a separate
+  `cab1.cab` that had to stay beside it.
+- Builds and installers now include `LICENSE` and `THIRD-PARTY-NOTICES.md`.
 
 ### Licensing
 - Relicensed DriveLink, including the installer, ADMX/ADML templates and deployment

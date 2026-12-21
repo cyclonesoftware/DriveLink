@@ -24,12 +24,12 @@
   <PropertyGroup>
     <OutputType>Package</OutputType>
     <!--
-      Installer version for app 2026.06.26. MSI cannot use year 2026 as the
-      major field. Mapping: (year - 2000).month.day = 26.6.26.
+      Installer version for app 2026.12.21. MSI cannot use year 2026 as the
+      major field. Mapping: (year - 2000).month.day = 26.12.21.
       Keep Package.wxs and both bundle version fields on the same value.
       See README.md, Version sync.
     -->
-    <Version>26.6.26</Version>
+    <Version>26.12.21</Version>
     <!-- Branding: override with -p:AppName="Client Name" -p:AppUrl="https://..." -->
     <AppName Condition="'$(AppName)' == ''">DriveLink</AppName>
     <AppUrl  Condition="'$(AppUrl)'  == ''">https://github.com/node804/DriveLink</AppUrl>

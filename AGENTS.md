@@ -37,6 +37,9 @@ The check also runs the synthetic acceptance fixtures
 `test-sshnet-security.ps1`, `test-net10-migration.ps1`, `test-sign-config.ps1`), parses the installer,
 ADMX/ADML and `deploy/system.template.json` for XML/JSON syntax, and builds the
 conformance harness without running it. These are separate from application coverage.
+`.github/workflows/ci.yml` runs the stages individually on GitHub and builds the
+installers; `release.yml` drafts a release from a version tag. Keep the SDK version in
+`ci.yml` equal to `global.json`.
 Report exact commands/results, skipped checks and remaining verification limits.
 
 ## Workflow and authority

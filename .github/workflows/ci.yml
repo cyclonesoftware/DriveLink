@@ -1,0 +1,128 @@
+# Checks for pull requests and master. release.yml calls this workflow too.
+# The stages of scripts/check.ps1 run individually: that script stays nonzero while
+# its listed gaps are open. Nothing here installs DriveLink or mounts a drive.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  # Keep equal to global.json; the audit and style scripts require exactly this SDK.
+  DOTNET_SDK_VERSION: 10.0.405
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A private SDK folder stops a newer SDK on the runner from being selected.
+      - name: Choose an isolated SDK folder
+        run: '"DOTNET_INSTALL_DIR=$env:RUNNER_TEMP\dotnet" >> $env:GITHUB_ENV'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+      - name: Version fields agree
+        run: ./scripts/check-release-version.ps1
+      - name: Packaging and deployment files parse
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = Get-ChildItem Installer, deploy -Recurse -File -Include *.wixproj, *.wxs, *.wxl, *.admx, *.adml
+          if ($files.Count -lt 7) { throw "Expected at least 7 XML files, found $($files.Count)." }
+          foreach ($file in $files) { $null = [xml](Get-Content -LiteralPath $file.FullName -Raw) }
+          $null = Get-Content deploy/system.template.json -Raw | ConvertFrom-Json
+      - name: Build the app
+        run: dotnet build DriveLink.csproj -c Release
+      - name: Run the isolated tests
+        run: |
+          . ./scripts/check-results.ps1
+          Invoke-ApplicationTests -Root $PWD.Path
+      - name: Build the conformance harness (not run)
+        run: dotnet build tests/DriveLink.Conformance/DriveLink.Conformance.csproj -c Release
+      - name: Keep test results on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: .dotnet-home/test-results/**/*.trx
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+  scripts:
+    name: Dependency audit and script tests
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Choose an isolated SDK folder
+        run: '"DOTNET_INSTALL_DIR=$env:RUNNER_TEMP\dotnet" >> $env:GITHUB_ENV'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+      - name: Refuse high or critical NuGet advisories
+        run: ./scripts/check-nuget-advisories.ps1
+      - name: SSH.NET audit
+        run: ./scripts/check-sshnet-security.ps1
+      - name: Test runner script tests
+        run: ./scripts/test-application-test-runner.ps1
+      - name: Style script tests
+        run: ./scripts/test-csharp-style.ps1
+      - name: SSH.NET audit script tests
+        run: ./scripts/test-sshnet-security.ps1
+      - name: .NET 10 migration tests
+        run: ./scripts/test-net10-migration.ps1
+      - name: Configuration signing script tests
+        run: ./scripts/test-sign-config.ps1
+      # Existing violations fail this. Remove continue-on-error once they are fixed.
+      - name: C# style (report only)
+        continue-on-error: true
+        run: ./scripts/check-csharp-style.ps1
+
+  installer:
+    name: Build the installer
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Choose an isolated SDK folder
+        run: '"DOTNET_INSTALL_DIR=$env:RUNNER_TEMP\dotnet" >> $env:GITHUB_ENV'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+      - name: Build the MSI
+        run: dotnet build Installer/DriveLink.Installer.wixproj -c Release
+      - name: Build the setup bundle
+        run: dotnet build Installer/DriveLink.Bundle.wixproj -c Release
+      - name: Collect the release files
+        run: ./scripts/collect-release-files.ps1 -OutDir release-files
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: release-files/
+          if-no-files-found: error
+          retention-days: 14

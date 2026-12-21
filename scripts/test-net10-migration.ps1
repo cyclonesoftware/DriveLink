@@ -63,7 +63,7 @@ Case 'Importer retains VSTest and declared test packages' {
 }
 Case 'Declared app dependencies and release version remain unchanged' {
     $xml = Project $projects[0]
-    Assert-True ($xml.SelectSingleNode('/Project/PropertyGroup/Version').InnerText -ceq '2026.06.26') 'Compatibility work changed the release number.'
+    Assert-True ($xml.SelectSingleNode('/Project/PropertyGroup/Version').InnerText -ceq '2026.12.21') 'Compatibility work changed the release number.'
     # 2026-12-19: System.Text.Json 10.0.3 was removed (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89;
     # see docs/specs/beta-release-blockers.md DEP-1). It now comes from the runtime and must not return.
     $expected = @('CommunityToolkit.Mvvm=8.4.0', 'SSH.NET=2026.0.0', 'winfsp.net=2.1.25156') | Sort-Object
