@@ -5,11 +5,14 @@
   <Package
       Name="$(var.AppName)"
       Manufacturer="$(var.AppName)"
-      Version="26.6.26"
+      Version="26.12.21"
       Language="1033"
       Compressed="yes"
       Scope="perMachine"
       UpgradeCode="e9fe4a0a-218f-4325-8c02-eda69491872a">
+
+    <!-- One self-contained MSI; without this the app files go in a separate cab1.cab. -->
+    <MediaTemplate EmbedCab="yes"/>
 
     <Icon Id="ProductIcon" SourceFile="..\Resources\app-icon-blue.ico"/>
     <Property Id="ARPPRODUCTICON" Value="ProductIcon"/>

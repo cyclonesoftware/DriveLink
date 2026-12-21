@@ -163,22 +163,42 @@ files. It stays nonzero while existing style violations and other listed gaps ar
 see [security behavior and verification limits](docs/sshnet-security.md). Live mount
 tests are in the [conformance harness](tests/DriveLink.Conformance/README.md).
 
+GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs these stages for every pull
+request and push to `master`, except that C# style is report-only for now. It also
+refuses high or critical NuGet advisories and builds the MSI and setup bundle, which it
+keeps for 14 days. It does not install DriveLink or mount a drive.
+
+### Releasing
+
+1. Update the version fields below and `CHANGELOG.md`, and merge to `master`.
+2. Tag that commit `v` plus the app version, for example `v2026.12.21`, and push the tag.
+3. [release.yml](.github/workflows/release.yml) checks the tag, runs CI and creates a
+   **draft** release with the setup program, MSI, deployment files and SHA-256 sums.
+4. Install and test the draft on a real machine, then publish it on GitHub.
+
+The installers are not code-signed, so Windows SmartScreen warns about them.
+
 ### Version sync
 
 The product version is `<Version>` in [`DriveLink.csproj`](DriveLink.csproj). The
-current value is `2026.06.26`, a calendar version `YYYY.MM.DD`. The About window and
-support details show the assembly form `2026.6.26`.
+current value is `2026.12.21`, a calendar version `YYYY.MM.DD`. The About window and
+support details show the assembly form, without leading zeros.
 
 Windows Installer `ProductVersion` is `major.minor.build`, with major and minor at most
 255 and build at most 65535, so the year cannot be the MSI major. The MSI and bundle use
-`(year - 2000).month.day`; for `2026.06.26` that is `26.6.26`. Keep it in sync in:
+`(year - 2000).month.day`; for `2026.12.21` that is `26.12.21`. Keep it in sync in:
 
 - [`Installer/Package.wxs`](Installer/Package.wxs) `Package/@Version`
 - [`Installer/Bundle.wxs`](Installer/Bundle.wxs) `Bundle/@Version`
 - [`Installer/DriveLink.Installer.wixproj`](Installer/DriveLink.Installer.wixproj)
 - [`Installer/DriveLink.Bundle.wixproj`](Installer/DriveLink.Bundle.wixproj)
 
-Install, upgrade and uninstall of `26.6.26` have not been run.
+Also update the app version expected by
+[`scripts/test-net10-migration.ps1`](scripts/test-net10-migration.ps1).
+
+`scripts/check-release-version.ps1` fails when they disagree.
+
+Install, upgrade and uninstall of `26.12.21` have not been run.
 
 ---
 
