@@ -25,8 +25,9 @@ internal interface IWriteTarget : IDisposable
 /// the pipe idle (e.g. ~1 MB/s over a 32 ms link that can do 7 MB/s).
 ///
 /// This class fans a file's writes out across up to <c>maxWorkers</c> independent
-/// write handles to the same path (SFTP writes carry an explicit offset, so disjoint
-/// ranges on separate handles are safe).  Each WinFsp <c>Write</c> callback copies its
+/// write handles to the same path, all opened on the mount's shared SSH connections
+/// (ADR 0002; SFTP writes carry an explicit offset, so disjoint ranges on separate
+/// handles are safe).  Each WinFsp <c>Write</c> callback copies its
 /// block into a pooled buffer, hands it off, and returns immediately; background workers
 /// perform the actual network writes concurrently.
 ///
@@ -88,14 +89,13 @@ internal sealed class SftpWriteBehind : IDisposable
         public int TargetDisposed;
     }
 
-    private sealed class SftpStreamTarget : IWriteTarget
+    /// <summary>A write handle opened on one of the owner's shared connections; owns only the handle.</summary>
+    internal sealed class StreamWriteTarget : IWriteTarget
     {
-        private readonly SftpClientPool.Lease _lease;
-        private readonly SftpFileStream _stream;
+        private readonly Stream _stream;
 
-        public SftpStreamTarget(SftpClientPool.Lease lease, SftpFileStream stream)
+        public StreamWriteTarget(Stream stream)
         {
-            _lease = lease;
             _stream = stream;
         }
 
@@ -112,19 +112,22 @@ internal sealed class SftpWriteBehind : IDisposable
 
         public void Dispose()
         {
-            try { _stream.Dispose(); } catch { }
-            try { _lease.Dispose(); } catch { }
+            try
+            {
+                _stream.Dispose();
+            }
+            catch
+            {
+                // Best effort: the handle is being discarded.
+            }
         }
     }
 
-    /// <summary>Production constructor: each worker opens its own SFTP write handle from the pool.</summary>
-    public SftpWriteBehind(SftpClientPool pool, string path, int maxWorkers, long initialLength,
-        TimeSpan stallTimeout)
-        : this(() => OpenSftpTarget(pool, path), path, maxWorkers, initialLength, stallTimeout)
-    {
-    }
-
-    /// <summary>Test seam: each worker gets its own target from <paramref name="openTarget"/>.</summary>
+    /// <summary>
+    /// Each worker gets its own write handle from <paramref name="openTarget"/>. The file
+    /// system opens these handles on the shared connections (ADR 0002); none opens a
+    /// connection of its own. Tests pass fakes.
+    /// </summary>
     internal SftpWriteBehind(Func<IWriteTarget> openTarget, string path, int maxWorkers,
         long initialLength, TimeSpan stallTimeout)
     {
@@ -136,21 +139,6 @@ internal sealed class SftpWriteBehind : IDisposable
         // Bound queued blocks so a fast producer can't balloon memory; also the
         // back-pressure signal that tells us to add a worker.
         _queue = new BlockingCollection<Job>(boundedCapacity: _maxWorkers * 3);
-    }
-
-    private static IWriteTarget OpenSftpTarget(SftpClientPool pool, string path)
-    {
-        var lease = pool.Acquire();
-        try
-        {
-            var stream = lease.Client.Open(path, FileMode.Open, FileAccess.Write);
-            return new SftpStreamTarget(lease, stream);
-        }
-        catch
-        {
-            try { lease.Dispose(); } catch { }
-            throw;
-        }
     }
 
     /// <summary>Best-known file length (max written offset). Optimistic — updated at enqueue time.</summary>

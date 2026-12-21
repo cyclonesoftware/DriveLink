@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Standalone SSH.NET throughput probe. It deliberately does NOT reference the app
+    project: the point is to measure SSH.NET on its own, without WinFsp, the client
+    pool or the write-behind engine. Keep the SSH.NET version in step with DriveLink.csproj.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>DriveLink.ThroughputProbe</AssemblyName>
+    <RootNamespace>DriveLink.ThroughputProbe</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" Version="2026.0.0" />
+  </ItemGroup>
+
+</Project>

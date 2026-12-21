@@ -62,6 +62,18 @@ $env:DRIVELINK_TEST_KEYPASS = "passphrase-if-any"
 | `DRIVELINK_TEST_REMOTE` | no | `/` | remote root the mount maps to (must be writable) |
 | `DRIVELINK_TEST_DRIVE` | no | first free, Z→F | drive letter to mount |
 | `DRIVELINK_TEST_LARGE_MB` | no | `64` | size of the throughput test file |
+| `DRIVELINK_TEST_HOSTKEY` | no | — | SHA256 host-key fingerprint (`ssh-keygen -l -F <host>`); pins the mount and enables the browsing tests |
+| `DRIVELINK_TEST_BROWSE_FILES` | no | `2000` | files in the large-folder listing test |
+| `DRIVELINK_TEST_ONLY` | no | — | `browse` skips the file-operation battery and runs only the browsing tests |
+| `DRIVELINK_TEST_PROBE_WRITE_MIBS` | no | — | the throughput probe's streamed-upload rate (MiB/s) from the same session; with the next variable, the large-file test fails below half of each rate (PIPE-9) |
+| `DRIVELINK_TEST_PROBE_READ_MIBS` | no | — | the throughput probe's download rate (MiB/s) from the same session |
+| `DRIVELINK_TEST_THREADPOOL_MIN` | no | runtime default | diagnostic: raise the thread pool's minimum worker threads before mounting (SSH.NET delivers upload acknowledgements and read-ahead on the pool) |
+
+Each test's breakdown also prints the mount's own transfer counters as `[drive]` lines: the write path
+taken (`write.path.*`, and `write.handles.*` says why a write could not stream), why a streamed upload
+ended (`upload.retired.*`), `upload.window.wait`, `upload.ack.lag` (acknowledgement time minus acceptance
+time), `upload.input.wait` (the upload waiting for Windows), `read.handle-read` and `read.seeks` per
+handle read, and the thread pool's peak backlog. Counts and durations only; no names or contents.
 
 ## What it checks
 
@@ -77,8 +89,24 @@ $env:DRIVELINK_TEST_KEYPASS = "passphrase-if-any"
 - read past EOF returns 0
 - delete file and directory
 
-Exit code is the number of failed tests (`0` = all passed). The harness creates a unique
-`drivelink-conformance-<guid>` folder under the remote root and deletes it on the way out.
+With `DRIVELINK_TEST_HOSTKEY` set, browsing tests follow. They seed folders over a separate,
+host-key-pinned SFTP connection (not through the mount), then browse them through the drive:
+
+- **large folder listing**, cold and warm: every seeded file listed exactly once (catches
+  entries lost or repeated across WinFsp directory pages)
+- **tree walk** down a 6-level tree, back up, and down again, timing each level
+- **open and hold 24 files**, then time a fresh stat, a missing-file probe and a fresh listing
+
+Without it they are reported as skipped, not passed.
+
+Every test prints a breakdown: each WinFsp callback's count, total, p50/p95/max time and
+calls over 1 s (Read/Write also show requested vs. completed size), plus how many SSH
+connections to the server were opened and the most open at once. The timing wrapper
+(`Instrumentation.cs`) only delegates to `SftpFileSystem`; it records no paths or contents.
+
+Exit code is the number of failed tests (`0` = all passed). The harness creates unique
+`drivelink-conformance-<guid>` and `drivelink-browse-<guid>` folders under the remote root
+and deletes them on the way out.
 
 ## Notes
 

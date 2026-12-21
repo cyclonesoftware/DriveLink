@@ -15,41 +15,40 @@ namespace DriveLink.Services;
 
 public class SftpFileSystem : FileSystemBase
 {
-    // SFTP connection pool size, and the max number of concurrent SFTP write handles
-    // a single large file may fan out across.  8 × ~32 KiB in flight covers the
-    // bandwidth-delay product of a typical remote/VPN link (fills the pipe instead of
-    // stalling on one synchronous write at a time).  Small files never ramp past one.
-    private const int PoolSize     = 8;
+    // The max number of concurrent SFTP write handles a single large file may fan out
+    // across.  8 × ~32 KiB in flight covers the bandwidth-delay product of a typical
+    // remote/VPN link (fills the pipe instead of stalling on one synchronous write at a
+    // time).  Small files never ramp past one.  The handles share the mount's SSH
+    // connections (ADR 0002); they open no connection of their own.
     private const int WriteWorkers = 8;
 
-    private SftpClientPool _pool = null!;
+    // The shared connections of this mount's server, port and account (ADR 0002).
+    // Every callback gets its session here; the file system opens no SftpClient itself.
+    private SftpConnectionOwner? _connections;
+
+    // True when Connect acquired _connections from the shared registry, so Disconnect
+    // releases it. A test or caller that passes an owner keeps its own reference.
+    private bool _ownsConnectionsReference;
+    private int _connectionsReleased;
     private readonly ConnectionProfile _profile;
     private readonly bool _hideDotFiles;
     private readonly bool _readOnly;
     private readonly TimeSpan _attrCacheTtl;
     private readonly TimeSpan _dirCacheTtl;
     private readonly TimeSpan _negCacheTtl;
-    private readonly TimeSpan _connectionTimeout;
     private readonly TimeSpan _operationTimeout;
     private readonly TimeSpan _writeStallTimeout;
-    private volatile string? _hostKeyMismatchMessage;
 
-    // ── Dropped-connection detection ───────────────────────────────────────────
-    //
-    // A dedicated probe client (separate from the I/O pool, which transparently
-    // re-creates dead clients and would mask a drop) plus a timer that performs a
-    // fast-failing round-trip. Plain SSH keepalive doesn't reliably catch a silent
-    // network drop (e.g. VPN death with no TCP RST), so we actively probe.
-    private SftpClient? _monitor;
-    private System.Threading.Timer? _healthTimer;
-    private int _connectionLostSignaled;
-    private static readonly TimeSpan HealthCheckInterval = TimeSpan.FromSeconds(20);
+    // Optional listing source used by isolated tests in place of the shared
+    // connections. When set, directory listing never touches _connections.
+    private readonly Func<string, IEnumerable<ISftpFile>>? _listDirectory;
 
     /// <summary>
-    /// Raised once (on a background thread) when the underlying SSH session is
-    /// detected to have dropped while mounted. Subscribers should not block.
+    /// Raised on a background thread when the shared connections change between
+    /// connected and reconnecting (a lost connection is retried automatically, ADR
+    /// 0002). The argument is the current state. Subscribers should not block.
     /// </summary>
-    public event Action? ConnectionLost;
+    internal event Action<SftpConnectionState>? ConnectionStateChanged;
 
     /// <summary>
     /// Raised (on a WinFsp thread) when queued writes to a file could not be completed
@@ -87,43 +86,60 @@ public class SftpFileSystem : FileSystemBase
         _attrCacheTtl = TimeSpan.FromSeconds(cacheSeconds);
         _dirCacheTtl = TimeSpan.FromSeconds(cacheSeconds);
         _negCacheTtl = TimeSpan.FromSeconds(Math.Min(cacheSeconds, 10));
-        _connectionTimeout = TimeSpan.FromSeconds(Math.Clamp(profile.ConnectionTimeoutSeconds, 1, 300));
         _operationTimeout = TimeSpan.FromSeconds(Math.Clamp(profile.OperationTimeoutSeconds, 5, 600));
         // A healthy write completes or times out within the operation timeout, so a
         // write-behind that makes no progress for longer than this is stuck.
         _writeStallTimeout = _operationTimeout + TimeSpan.FromSeconds(15);
     }
 
+    // Test seam: lists directories through the given source instead of the shared connections.
+    internal SftpFileSystem(ConnectionProfile profile, bool hideDotFiles,
+        Func<string, IEnumerable<ISftpFile>> listDirectory)
+        : this(profile, hideDotFiles)
+    {
+        _listDirectory = listDirectory ?? throw new ArgumentNullException(nameof(listDirectory));
+    }
+
+    // A mount that uses the given shared owner. The caller holds the owner's registry
+    // reference and releases it; Connect starts or joins its connections.
+    internal SftpFileSystem(ConnectionProfile profile, bool hideDotFiles, SftpConnectionOwner connections)
+        : this(profile, hideDotFiles)
+    {
+        _connections = connections ?? throw new ArgumentNullException(nameof(connections));
+    }
+
+    /// <summary>Diagnostic counters for this mount's reads and writes (no paths or contents).</summary>
+    internal SftpTransferStatistics TransferStatistics { get; } = new();
+
+    private SftpConnectionOwner Connections => _connections
+        ?? throw new SftpConnectionUnavailableException("The file system is not connected.");
+
     // ── Per-handle context ────────────────────────────────────────────────────
     //
-    // Stored in the WinFsp fileDesc slot.  Each FileContext borrows a dedicated
-    // SFTP client from the pool for the lifetime of the open handle so that
-    // file I/O doesn't contend with metadata operations on other channels.
+    // Stored in the WinFsp fileDesc slot.  A FileContext owns an SFTP handle, not a
+    // connection: its handle is opened on one of the mount's shared connections, which
+    // many handles and requests use at once (ADR 0002).
     //
     // The SFTP stream is still opened lazily:
-    //   • Open()   → allocates FileContext with pool lease, NO SSH_FXP_OPEN yet
+    //   • Open()   → allocates FileContext, NO SSH_FXP_OPEN yet
     //   • Read()   → opens stream on first actual read, then reuses it
     //   • Write()  → same
-    //   • Close()  → disposes stream, returns client to pool
+    //   • Close()  → disposes stream (closes the SFTP handle)
 
     private sealed class FileContext : IDisposable
     {
-        private readonly SftpClientPool _pool;
-        private SftpClientPool.Lease? _lease;
+        private readonly SftpConnectionOwner _connections;
+        private readonly SftpTransferStatistics _stats;
+        private ISftpConnection? _connection;   // the shared connection _stream is open on
         private readonly string _path;
-        private SftpFileStream? _stream;
+        private Stream? _stream;
 
         public readonly object Lock = new();
 
         private bool _disposed;
 
-        // ── Read-ahead state ────────────────────────────────────────────
-        private const int ReadAheadSize = 256 * 1024; // 256 KiB (matches SftpClient.BufferSize)
-        private long _lastReadEnd = -1;
-        private long _prefetchOffset = -1;
-        private byte[]? _prefetchBuf;
-        private int _prefetchLen;
-        private Task? _prefetchTask;
+        // Reads fill the request by reading the handle until the request is full or the file
+        // ends (spec PIPE-1); the former 256 KiB prefetch is retired (MT-3).
 
         // ── Write bookkeeping ───────────────────────────────────────────
         //
@@ -152,117 +168,258 @@ public class SftpFileSystem : FileSystemBase
         private readonly TimeSpan _writeStallTimeout;
         private SftpWriteBehind? _writeBehind;
 
+        // ── Streamed upload for sequential writes ───────────────────────
+        //
+        // A file this handle has just created, or truncated to zero, and that is then
+        // written from offset 0 in order goes through one SSH.NET streamed upload on one
+        // shared connection (spec PIPE-2, PIPE-3). UploadFile creates or truncates the
+        // file, so it is started only while _uploadEligible says the server copy is empty
+        // and nothing has been written through this handle. The first write that is not at
+        // the upload's next offset (and any read, flush, truncate or close) retires the
+        // upload first: its input ends and every accepted byte is acknowledged before
+        // anything else touches the file. Writes then use the handle-based write-behind.
+        private SftpStreamedUpload? _upload;
+        private bool _uploadEligible;
+        private bool _usedUpload;
+
+        // A failure of the retired upload, raised by later writes and Flush and reported
+        // at last-handle Cleanup, so a failed write is never reported as success.
+        private Exception? _writeError;
+
         /// <summary>
-        /// Lazy constructor — does NOT acquire a pool connection.  The vast
-        /// majority of FileContexts opened by Explorer are for metadata only
-        /// and never read/write, so deferring the connection avoids exhausting
-        /// the pool during directory browsing and bulk copy operations.
+        /// Lazy constructor — does NOT open an SFTP handle.  The vast majority of
+        /// FileContexts opened by Explorer are for metadata only and never read or
+        /// write, so deferring the handle saves an open/close round trip per file.
         /// </summary>
-        public FileContext(SftpClientPool pool, string path, int maxWriteWorkers,
-            TimeSpan writeStallTimeout)
+        public FileContext(SftpConnectionOwner connections, string path, int maxWriteWorkers,
+            TimeSpan writeStallTimeout, SftpTransferStatistics stats)
         {
-            _pool = pool;
+            _connections = connections;
+            _stats = stats;
             _path = path;
             _maxWriteWorkers = Math.Max(1, maxWriteWorkers);
             _writeStallTimeout = writeStallTimeout;
         }
 
         /// <summary>
-        /// Eager constructor for Create — acquires a pool connection immediately
-        /// because we know data will be written right away.
+        /// Eager constructor for Create — opens the handle immediately because we know
+        /// data will be written right away.
         /// </summary>
-        public FileContext(SftpClientPool pool, string path, int maxWriteWorkers,
-            TimeSpan writeStallTimeout, Func<SftpClient, SftpFileStream> openStream)
+        public FileContext(SftpConnectionOwner connections, string path, int maxWriteWorkers,
+            TimeSpan writeStallTimeout, SftpTransferStatistics stats, Func<ISftpConnection, Stream> openStream)
+            : this(connections, path, maxWriteWorkers, writeStallTimeout, stats)
         {
-            _pool   = pool;
-            _lease  = pool.Acquire();
-            _path   = path;
-            _maxWriteWorkers = Math.Max(1, maxWriteWorkers);
-            _writeStallTimeout = writeStallTimeout;
-            _stream = openStream(_lease.Value.Client);
+            var connection = connections.GetConnection(SftpConnectionUse.Data);
+            try
+            {
+                _stream = openStream(connection);
+            }
+            catch (Exception ex)
+            {
+                connections.ReportFailure(connection, ex);
+                throw;
+            }
+
+            _connection = connection;
         }
 
-        public SftpFileStream GetOrOpenStreamUnsafe()
+        public Stream GetOrOpenStreamUnsafe()
         {
-            if (_stream != null) return _stream;
-            // First actual I/O — acquire a pool connection now.
-            _lease ??= _pool.Acquire();
-            try   { _stream = _lease.Value.Client.Open(_path, FileMode.Open, FileAccess.ReadWrite); }
-            catch { _stream = _lease.Value.Client.Open(_path, FileMode.Open, FileAccess.Read); }
+            if (_stream != null)
+            {
+                return _stream;
+            }
+
+            // First actual I/O — open the handle on a shared connection now.
+            var connection = _connections.GetConnection(SftpConnectionUse.Data);
+            try
+            {
+                try
+                {
+                    _stream = connection.Open(_path, FileMode.Open, FileAccess.ReadWrite);
+                }
+                catch (SshException ex) when (!SftpConnectionOwner.IsConnectionFailure(ex))
+                {
+                    _stream = connection.Open(_path, FileMode.Open, FileAccess.Read);
+                }
+            }
+            catch (Exception ex)
+            {
+                _connections.ReportFailure(connection, ex);
+                throw;
+            }
+
+            _connection = connection;
+            _stats.Count("handle.opens");
             return _stream;
         }
 
         /// <summary>
-        /// Attempts to satisfy a read from the prefetch buffer.
-        /// Returns the number of bytes copied, or 0 if the prefetch
-        /// doesn't cover the requested range.  Must be called under Lock.
+        /// Called after a read on this handle failed. Reports a lost connection to the
+        /// owner and, when nothing was ever written through this handle, drops the dead
+        /// SFTP handle so the next read reopens it on a healthy connection.
         /// </summary>
-        public int TryReadFromPrefetch(long offset, byte[] dest, int destOffset, int count)
+        public void OnReadFailure(Exception error)
         {
-            if (_prefetchTask == null) return 0;
+            lock (Lock)
+            {
+                var connection = _connection;
+                if (connection is null || _disposed)
+                {
+                    return;
+                }
 
-            // Wait for the in-flight prefetch to complete.
-            try { _prefetchTask.Wait(); } catch { return 0; }
+                _connections.ReportFailure(connection, error);
+                if (!SftpConnectionOwner.IsConnectionFailure(error) || _wroteThroughPrimary || _writeBehind != null
+                    || _usedUpload)
+                {
+                    return;
+                }
 
-            if (_prefetchBuf == null || _prefetchLen == 0) return 0;
-            if (offset != _prefetchOffset) return 0;
+                try
+                {
+                    _stream?.Dispose();
+                }
+                catch
+                {
+                    // The handle belongs to a lost session.
+                }
 
-            int toCopy = Math.Min(count, _prefetchLen);
-            Buffer.BlockCopy(_prefetchBuf, 0, dest, destOffset, toCopy);
-
-            // Consume the prefetch.
-            _prefetchOffset = -1;
-            _prefetchLen    = 0;
-            _prefetchTask   = null;
-            return toCopy;
+                _stream = null;
+                _connection = null;
+            }
         }
 
         /// <summary>
-        /// After a successful read at (offset, bytesRead), kick off an async
-        /// prefetch of the next block if the access pattern is sequential.
-        /// Must be called under Lock.
-        ///
-        /// The prefetch task does NOT acquire Lock — it relies on the natural
-        /// ordering: the caller holds Lock while starting the task, releases
-        /// Lock when Read returns, the task runs on the thread pool and
-        /// accesses the stream exclusively, then the next Read waits for the
-        /// task via TryReadFromPrefetch before touching the stream again.
+        /// Reads <paramref name="count"/> bytes at <paramref name="offset"/>, reading the handle
+        /// until the request is full or the file ends (spec PIPE-1). Returns the bytes read;
+        /// 0 means end of file. Must be called under Lock, after <see cref="RetireUploadUnsafe"/>
+        /// and <see cref="DrainWriteBehind"/>.
         /// </summary>
-        public void MaybeStartPrefetch(long offset, int bytesRead)
+        public int ReadFullyUnsafe(long offset, byte[] buffer, int count)
         {
-            long readEnd = offset + bytesRead;
-            bool sequential = (_lastReadEnd == offset) || (_lastReadEnd == -1);
-            _lastReadEnd = readEnd;
+            var stream = GetOrOpenStreamUnsafe();
+            _stats.Count("read.calls");
+            _stats.SampleThreadPool();
 
-            if (!sequential || _disposed) return;
-
-            // Don't start another prefetch if one is already in flight for this offset.
-            if (_prefetchTask != null && _prefetchOffset == readEnd) return;
-
-            var stream = _stream;
-            if (stream == null) return;
-
-            _prefetchOffset = readEnd;
-            _prefetchBuf ??= new byte[ReadAheadSize];
-            _prefetchTask = Task.Run(() =>
+            // Seek only when the handle is elsewhere: SSH.NET's Seek always flushes, and a
+            // seek outside its buffered window discards its read-ahead.
+            if (stream.Position != offset)
             {
-                try
-                {
-                    if (_disposed) return;
-                    stream.Seek(readEnd, SeekOrigin.Begin);
-                    _prefetchLen = stream.Read(_prefetchBuf, 0, ReadAheadSize);
-                }
-                catch { _prefetchLen = 0; }
-            });
+                _stats.Count("read.seeks");
+                stream.Seek(offset, SeekOrigin.Begin);
+            }
+
+            return ReadFully(stream, buffer, count, _stats);
         }
 
-        /// <summary>Resets read-ahead tracking (e.g. after a write).</summary>
-        public void ResetReadAhead()
+        /// <summary>
+        /// Allows the next write at offset 0 to start a streamed upload: this handle has just
+        /// created the file or truncated it to zero. Must be called under Lock.
+        /// </summary>
+        public void AllowUploadWhileEmptyUnsafe()
         {
-            _lastReadEnd    = -1;
-            _prefetchOffset = -1;
-            _prefetchLen    = 0;
-            _prefetchTask   = null;
+            if (_upload is null && _writeBehind is null && !_wroteThroughPrimary)
+            {
+                _uploadEligible = true;
+            }
+        }
+
+        /// <summary>
+        /// Carries a sequential write in the streamed upload when the rules allow it, waiting
+        /// while its window is full. Returns false when the write must use handles; any upload
+        /// has then been retired and every byte it accepted is acknowledged. Throws a failure
+        /// of the upload. Must be called under Lock.
+        /// </summary>
+        public bool TryWriteSequentialUnsafe(long offset, byte[] data, int count)
+        {
+            ThrowIfWriteFailedUnsafe();
+            if (_upload is null && _uploadEligible && offset == 0 && _writeBehind is null && !_wroteThroughPrimary)
+            {
+                var connection = _connections.GetConnection(SftpConnectionUse.Data);
+                _upload = new SftpStreamedUpload(connection, _path, SftpStreamedUpload.DefaultWindowBytes,
+                    _writeStallTimeout, _connections.ReportFailure, _stats);
+                _uploadEligible = false;
+                _usedUpload = true;
+            }
+
+            if (_upload is null)
+            {
+                // Say why a write could not stream (diagnostics for live PIPE-9 runs).
+                _stats.Count(_usedUpload ? "write.handles.after-upload"
+                    : _writeBehind is not null ? "write.handles.write-behind-active"
+                    : _wroteThroughPrimary ? "write.handles.primary-written"
+                    : offset != 0 ? "write.handles.first-write-not-at-0"
+                    : "write.handles.file-not-known-empty");
+                _uploadEligible = false;
+                return false;
+            }
+
+            if (offset != _upload.NextOffset)
+            {
+                // No longer sequential: end the upload and wait for its writes first.
+                if (RetireUploadUnsafe("non-sequential") is { } error)
+                {
+                    throw Rethrowable(error);
+                }
+
+                return false;
+            }
+
+            try
+            {
+                _upload.Write(data, 0, count);
+            }
+            catch (Exception ex)
+            {
+                RetireUploadUnsafe("write-failed");
+                _writeError ??= ex;
+                throw;
+            }
+
+            _stats.Count("write.path.upload");
+            long end = offset + count;
+            if (end > _knownLength)
+            {
+                _knownLength = end;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Ends the streamed upload, if any, and waits until every byte it accepted is
+        /// acknowledged or it failed. Returns that failure (also kept for later writes, Flush
+        /// and Cleanup), or null. Must be called under Lock.
+        /// </summary>
+        public Exception? RetireUploadUnsafe(string reason)
+        {
+            _uploadEligible = false;
+            var upload = _upload;
+            if (upload is null)
+            {
+                return null;
+            }
+
+            _stats.Count("upload.retired." + reason);
+            var error = upload.Finish();
+            _upload = null;
+            _knownLength = Math.Max(_knownLength, upload.NextOffset);
+            if (error is not null)
+            {
+                _writeError ??= error;
+            }
+
+            return error;
+        }
+
+        /// <summary>Throws the kept failure of a retired upload. Must be called under Lock.</summary>
+        public void ThrowIfWriteFailedUnsafe()
+        {
+            if (_writeError is { } error)
+            {
+                throw Rethrowable(error);
+            }
         }
 
         /// <summary>Seeds the FileInfo template returned by writes. Called after Open/Create.</summary>
@@ -298,8 +455,24 @@ public class SftpFileSystem : FileSystemBase
         /// </summary>
         public SftpWriteBehind AcquireWriteBehindUnsafe()
             => _writeBehind ??= new SftpWriteBehind(
-                   _pool, _path, _maxWriteWorkers, _knownLength < 0 ? 0 : _knownLength,
+                   OpenWriteTarget, _path, _maxWriteWorkers, _knownLength < 0 ? 0 : _knownLength,
                    _writeStallTimeout);
+
+        // Each write-behind worker gets its own SFTP handle on a shared connection.
+        private IWriteTarget OpenWriteTarget()
+        {
+            var connection = _connections.GetConnection(SftpConnectionUse.Data);
+            try
+            {
+                return new SftpWriteBehind.StreamWriteTarget(
+                    connection.Open(_path, FileMode.Open, FileAccess.Write));
+            }
+            catch (Exception ex)
+            {
+                _connections.ReportFailure(connection, ex);
+                throw;
+            }
+        }
 
         /// <summary>Blocks until all queued async writes are written and flushed. Must be called under Lock.</summary>
         public void DrainWriteBehind() => _writeBehind?.DrainPending();
@@ -342,9 +515,15 @@ public class SftpFileSystem : FileSystemBase
             return true;
         }
 
-        /// <summary>Flushes buffered + queued writes to the server. Must be called under Lock.</summary>
+        /// <summary>
+        /// Flushes buffered + queued writes to the server: ends any streamed upload and waits
+        /// for its acknowledgements, so a failed write surfaces instead of waiting for
+        /// progress that never comes. Must be called under Lock.
+        /// </summary>
         public void FlushUnsafe()
         {
+            RetireUploadUnsafe("flush");
+            ThrowIfWriteFailedUnsafe();
             _writeBehind?.DrainPending();
             _stream?.Flush();
         }
@@ -358,13 +537,22 @@ public class SftpFileSystem : FileSystemBase
         {
             lock (Lock)
             {
-                if (_disposed) return (false, null);
-                bool wrote = _writeBehind != null || _wroteThroughPrimary;
-                Exception? error = null;
+                if (_disposed)
+                {
+                    return (false, null);
+                }
+
+                bool wrote = _writeBehind != null || _wroteThroughPrimary || _usedUpload;
+                RetireUploadUnsafe("cleanup");
+
+                // Reported here once; a later handle on the file starts clean.
+                Exception? error = _writeError;
+                _writeError = null;
                 if (_writeBehind != null)
                 {
                     _knownLength = Math.Max(_knownLength, _writeBehind.KnownLength);
-                    error = _writeBehind.Complete();
+                    var writeBehindError = _writeBehind.Complete();
+                    error ??= writeBehindError;
                     _writeBehind = null;
                 }
                 try { _stream?.Flush(); }
@@ -379,172 +567,135 @@ public class SftpFileSystem : FileSystemBase
             {
                 if (_disposed) return;
                 _disposed = true;
-                // Drain and close the async write handles first so all data is
-                // committed before we tear down the primary handle.
+                // End any streamed upload, then drain and close the async write handles,
+                // so all data is committed before we tear down the primary handle.
+                try
+                {
+                    RetireUploadUnsafe("close");
+                }
+                catch
+                {
+                    // Close cannot report a failure; Cleanup already did.
+                }
+
                 try { _writeBehind?.Dispose(); } catch { }
                 _writeBehind = null;
-                try { _prefetchTask?.Wait(500); } catch { }
                 try { _stream?.Flush(); } catch { }
-                _stream?.Dispose();
+                try
+                {
+                    _stream?.Dispose();
+                }
+                catch (Exception ex) when (SftpConnectionOwner.IsConnectionFailure(ex))
+                {
+                    // Closing the handle needs the connection; it is already gone.
+                }
+
                 _stream = null;
-                _lease?.Dispose(); // only returns to pool if we ever acquired
+                _connection = null;
             }
         }
     }
 
     // ── Connection ────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Starts or joins the shared connections for this mount's server, port and
+    /// account. Throws if no connection can be opened; a refused host key becomes an
+    /// <see cref="InvalidOperationException"/> carrying the mismatch warning.
+    /// </summary>
     public void Connect()
     {
-        // Create a pool of SFTP connections (up to 4 concurrent channels).
-        // The first connection is created eagerly to fail-fast on auth errors;
-        // the rest are created on demand as WinFsp issues concurrent requests.
-        _pool = new SftpClientPool(() =>
+        if (_connections is null)
         {
-            var connInfo = new ConnectionInfo(_profile.Host, _profile.Port,
-                _profile.Username, BuildAuthMethods());
-            connInfo.Timeout = _connectionTimeout;
-            var client = new SftpClient(connInfo)
-            {
-                OperationTimeout = _operationTimeout,
-            };
-            client.HostKeyReceived += VerifyHostKey;
-            return client;
-        }, poolSize: PoolSize);
+            _connections = SftpConnectionRegistry.Shared.Acquire(_profile);
+            _ownsConnectionsReference = true;
+        }
 
-        // Validate connectivity by acquiring and immediately returning one client.
+        var connections = _connections;
+        connections.StateChanged += OnConnectionsStateChanged;
         try
         {
-            using var warmup = _pool.Acquire();
+            connections.EnsureConnected();
         }
-        catch (SshConnectionException ex) when (!string.IsNullOrWhiteSpace(_hostKeyMismatchMessage))
+        catch (SshConnectionException ex) when (IsHostKeyRefusal(ex, connections))
         {
-            throw new InvalidOperationException(_hostKeyMismatchMessage, ex);
-        }
-
-        StartConnectionMonitor();
-    }
-
-    /// <summary>
-    /// Brings up the dedicated probe client and health timer used to detect a
-    /// dropped session. Failure to start monitoring is non-fatal — the mount still
-    /// works, it just won't surface a "connection lost" state proactively.
-    /// </summary>
-    private void StartConnectionMonitor()
-    {
-        try
-        {
-            var connInfo = new ConnectionInfo(_profile.Host, _profile.Port,
-                _profile.Username, BuildAuthMethods());
-            connInfo.Timeout = _connectionTimeout;
-            var monitor = new SftpClient(connInfo)
-            {
-                OperationTimeout  = _operationTimeout,
-                KeepAliveInterval = TimeSpan.FromSeconds(15),
-            };
-            monitor.HostKeyReceived += VerifyHostKey;
-            monitor.ErrorOccurred   += (_, _) => SignalConnectionLost();
-            monitor.Connect();
-            _monitor = monitor;
-
-            _healthTimer = new System.Threading.Timer(
-                _ => HealthCheck(), null, HealthCheckInterval, HealthCheckInterval);
-        }
-        catch (Exception ex)
-        {
-            LoggingService.Warn("ConnectionMonitorStartFailed",
-                "Could not start the dropped-connection monitor; the mount will still work.",
-                _profile);
-            _ = ex;
-        }
-    }
-
-    /// <summary>
-    /// Probes the live session with a cheap round-trip. A network/SSH failure that
-    /// leaves the probe disconnected is treated as a dropped connection.
-    /// </summary>
-    private void HealthCheck()
-    {
-        var monitor = _monitor;
-        if (monitor is null || _connectionLostSignaled == 1) return;
-
-        try
-        {
-            monitor.GetAttributes(_profile.RemotePath);
+            var message = connections.HostKeyMismatchMessage!;
+            ReleaseConnections();
+            throw new InvalidOperationException(message, ex);
         }
         catch
         {
-            // Only a genuinely-down session counts as "lost". A transient operation
-            // error on a still-connected session is ignored and retried next tick.
-            // Guard the IsConnected read too: the monitor may be disposed concurrently
-            // by Disconnect(), and this runs on a threadpool (timer) thread.
-            try
-            {
-                if (!monitor.IsConnected)
-                    SignalConnectionLost();
-            }
-            catch { /* monitor torn down — nothing to do */ }
+            ReleaseConnections();
+            throw;
+        }
+
+        // Trust on first use when the shared connections were opened for another
+        // mount of the same account: record the key they verified against.
+        if (string.IsNullOrWhiteSpace(_profile.HostKeyFingerprint) && connections.TrustedFingerprint is { } learned)
+        {
+            _profile.HostKeyFingerprint = learned;
         }
     }
 
-    private void SignalConnectionLost()
+    /// <summary>
+    /// The Reconnect action for a mounted drive: makes a connection attempt now instead
+    /// of at the next scheduled retry and waits for it. Throws an
+    /// <see cref="InvalidOperationException"/> with a message for the person if the
+    /// attempt fails; automatic retries continue either way.
+    /// </summary>
+    public void RetryConnectionNow()
     {
-        if (Interlocked.Exchange(ref _connectionLostSignaled, 1) == 1) return;
-        try { _healthTimer?.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
-        LoggingService.Warn("ConnectionLost",
-            "The SSH session dropped while mounted; recovery is available via Reconnect.",
-            _profile);
-        ConnectionLost?.Invoke();
-    }
-
-    public void Disconnect()
-    {
-        try { _healthTimer?.Dispose(); } catch { }
-        try { _monitor?.Disconnect(); } catch { }
-        try { _monitor?.Dispose(); } catch { }
-        try { _pool?.Dispose(); } catch { }
-    }
-
-    private AuthenticationMethod[] BuildAuthMethods()
-    {
-        if (!string.IsNullOrEmpty(_profile.PrivateKeyPath))
+        var connections = Connections;
+        try
         {
-            var passphrase = CredentialHelper.Decrypt(_profile.PrivateKeyPassphraseEncrypted);
-            var keyFile    = PrivateKeyLoader.Load(_profile.PrivateKeyPath, passphrase);
-            return [new PrivateKeyAuthenticationMethod(_profile.Username, keyFile)];
+            connections.EnsureConnected();
         }
-        return [new PasswordAuthenticationMethod(_profile.Username,
-                    CredentialHelper.Decrypt(_profile.PasswordEncrypted))];
+        catch (SshConnectionException ex) when (IsHostKeyRefusal(ex, connections))
+        {
+            throw new InvalidOperationException(connections.HostKeyMismatchMessage, ex);
+        }
+        catch (Exception ex) when (ex is not ObjectDisposedException)
+        {
+            throw new InvalidOperationException(
+                $"Could not reach '{_profile.Host}:{_profile.Port}' yet. " +
+                "DriveLink keeps retrying automatically.\n\n" +
+                $"{ex.GetType().Name}: {ex.Message}", ex);
+        }
     }
 
-    private void VerifyHostKey(object? sender, HostKeyEventArgs e)
-    {
-        var decision = HostKeyPolicy.Evaluate(_profile.HostKeyFingerprint, e.FingerPrintSHA256);
-        var presented = decision.PresentedFingerprint;
-        var trusted = decision.TrustedFingerprint;
-        e.CanTrust = decision.CanTrust;
+    internal SftpConnectionState ConnectionState => _connections?.State ?? SftpConnectionState.NotConnected;
 
-        if (decision.IsFirstUse)
+    public void Disconnect() => ReleaseConnections();
+
+    private static bool IsHostKeyRefusal(SshConnectionException ex, SftpConnectionOwner connections) =>
+        ex.DisconnectReason == Renci.SshNet.Messages.Transport.DisconnectReason.KeyExchangeFailed
+        && !string.IsNullOrWhiteSpace(connections.HostKeyMismatchMessage);
+
+    private void OnConnectionsStateChanged()
+    {
+        var connections = _connections;
+        if (connections is null || Volatile.Read(ref _connectionsReleased) != 0)
         {
-            _profile.HostKeyFingerprint = presented;
             return;
         }
 
-        if (!e.CanTrust)
-        {
-            _hostKeyMismatchMessage =
-                $"The SSH host key for '{_profile.Host}:{_profile.Port}' does not match " +
-                "the trusted fingerprint saved for this connection.\n\n" +
-                $"Trusted:  {trusted}\n" +
-                $"Received: {presented}\n\n" +
-                "This can happen after a legitimate server rebuild, but it can also indicate " +
-                "a man-in-the-middle attack. Verify the server fingerprint before reconnecting.";
-            LoggingService.Warn("HostKeyMismatch",
-                $"Trusted fingerprint did not match received fingerprint. trusted={trusted}; received={presented}.",
-                _profile);
-        }
+        ConnectionStateChanged?.Invoke(connections.State);
     }
 
+    private void ReleaseConnections()
+    {
+        var connections = _connections;
+        if (connections is null || Interlocked.Exchange(ref _connectionsReleased, 1) != 0)
+        {
+            return;
+        }
+
+        connections.StateChanged -= OnConnectionsStateChanged;
+        if (_ownsConnectionsReference)
+        {
+            SftpConnectionRegistry.Shared.Release(connections);
+        }
+    }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -557,6 +708,30 @@ public class SftpFileSystem : FileSystemBase
 
     private static ulong ToFileTime(DateTime dt) => (ulong)dt.ToFileTimeUtc();
 
+    // An SFTP handle returns at most one reply per Read; keep reading until the request
+    // is full or the file ends (spec PIPE-1). Returns 0 only at end of file.
+    private static int ReadFully(Stream stream, byte[] buffer, int count, SftpTransferStatistics? stats = null)
+    {
+        var total = 0;
+        while (total < count)
+        {
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var read = stream.Read(buffer, total, count - total);
+            stats?.Duration("read.handle-read", started);
+            if (read <= 0)
+            {
+                break;
+            }
+
+            total += read;
+        }
+
+        return total;
+    }
+
+    private static SshException Rethrowable(Exception error) =>
+        error as SshException ?? new SshException("A deferred SFTP write failed.", error);
+
     // ── Attribute cache ───────────────────────────────────────────────────────
 
     private SftpFileAttributes GetAttributesCached(string remotePath)
@@ -564,8 +739,7 @@ public class SftpFileSystem : FileSystemBase
         if (_attrCache.TryGetValue(remotePath, out var entry) && DateTime.UtcNow < entry.Expires)
             return entry.Attrs;
 
-        using var lease = _pool.Acquire();
-        var attrs = lease.Client.GetAttributes(remotePath);
+        var attrs = Connections.Run(SftpConnectionUse.Metadata, c => c.GetAttributes(remotePath));
         _attrCache[remotePath] = (attrs, DateTime.UtcNow.Add(_attrCacheTtl));
         _negCache.TryRemove(remotePath, out _);
         return attrs;
@@ -680,10 +854,17 @@ public class SftpFileSystem : FileSystemBase
                 : (uint)System.IO.FileAttributes.Normal;
             return STATUS_SUCCESS;
         }
-        catch
+        catch (SftpPathNotFoundException)
         {
+            // Only the server's own "no such file" answer is cached as absent (CONN-6).
             _negCache[remotePath] = DateTime.UtcNow.Add(_negCacheTtl);
             return STATUS_OBJECT_NAME_NOT_FOUND;
+        }
+        catch (Exception ex)
+        {
+            // Permission denied stays access denied (CONN-9); an unreachable server is
+            // a network or I/O error (CONN-5). Neither is cached as absent.
+            return StatusFor(ex);
         }
     }
 
@@ -695,7 +876,10 @@ public class SftpFileSystem : FileSystemBase
             fileInfo = BuildFileInfoFromAttrs(GetAttributesCached((string)fileNode));
             return STATUS_SUCCESS;
         }
-        catch { return STATUS_OBJECT_NAME_NOT_FOUND; }
+        catch (Exception ex)
+        {
+            return StatusFor(ex);
+        }
     }
 
     // ── Open / Create / Close ─────────────────────────────────────────────────
@@ -721,7 +905,7 @@ public class SftpFileSystem : FileSystemBase
             // round-trip per file, serialised over a single SSH channel = seconds of delay.
             if (!attrs.IsDirectory)
             {
-                var ctx = new FileContext(_pool, path, WriteWorkers, _writeStallTimeout);
+                var ctx = new FileContext(Connections, path, WriteWorkers, _writeStallTimeout, TransferStatistics);
                 ctx.SetBaseInfo(fileInfo);   // seed size/timestamps for cheap write results
                 fileDesc = ctx;
             }
@@ -763,9 +947,19 @@ public class SftpFileSystem : FileSystemBase
                 GetAttributesCached(path);
                 return STATUS_OBJECT_NAME_COLLISION;
             }
-            catch (SshException)
+            catch (SftpPathNotFoundException)
             {
                 _negCache[path] = DateTime.UtcNow.Add(_negCacheTtl);
+            }
+            catch (SshException ex) when (SftpConnectionOwner.IsConnectionFailure(ex))
+            {
+                // Unreachable is not absent: never cache it, and do not try to create.
+                return MapException(ex);
+            }
+            catch (SshException)
+            {
+                // Another server answer (such as permission denied on the stat): try the
+                // create, which reports its own error, but cache nothing.
             }
         }
 
@@ -774,23 +968,37 @@ public class SftpFileSystem : FileSystemBase
         {
             if (isDir)
             {
-                using var lease = _pool.Acquire();
-                lease.Client.CreateDirectory(path);
+                Connections.Run(SftpConnectionUse.Metadata, c => c.CreateDirectory(path));
             }
             else
             {
                 // Open eagerly for Create — creating the file server-side now so the
                 // async write-behind workers can open their own write handles to it.
-                fileDesc = new FileContext(_pool, path, WriteWorkers, _writeStallTimeout, client =>
+                fileDesc = new FileContext(Connections, path, WriteWorkers, _writeStallTimeout, TransferStatistics, connection =>
                 {
-                    try   { return client.Open(path, FileMode.Create, FileAccess.ReadWrite); }
-                    catch { return client.Open(path, FileMode.Create, FileAccess.Write); }
+                    try
+                    {
+                        return connection.Open(path, FileMode.Create, FileAccess.ReadWrite);
+                    }
+                    catch (SshException ex) when (!SftpConnectionOwner.IsConnectionFailure(ex))
+                    {
+                        return connection.Open(path, FileMode.Create, FileAccess.Write);
+                    }
                 });
             }
             InvalidateCache(path);
             int status = GetFileInfo(path, fileDesc, out fileInfo);
             if (status == STATUS_SUCCESS && fileDesc is FileContext created)
+            {
                 created.SetBaseInfo(fileInfo);   // seed size/timestamps for cheap write results
+
+                // The file was just created empty, so writes from offset 0 may stream.
+                lock (created.Lock)
+                {
+                    created.AllowUploadWhileEmptyUnsafe();
+                }
+            }
+
             return status;
         }
         catch (SshException ex) { return MapException(ex); }
@@ -828,16 +1036,18 @@ public class SftpFileSystem : FileSystemBase
             {
                 lock (ctx.Lock)
                 {
+                    // Writes the upload accepted must land before the truncate; a failure
+                    // stays kept for Flush and Cleanup.
+                    ctx.RetireUploadUnsafe("truncate");
                     var stream = ctx.GetOrOpenStreamUnsafe();
                     stream.SetLength(0);
                     ctx.SetKnownLength(0);
-                    ctx.ResetReadAhead();
+                    ctx.AllowUploadWhileEmptyUnsafe();
                 }
             }
             else
             {
-                using var lease = _pool.Acquire();
-                lease.Client.WriteAllBytes(path, []);
+                Connections.Run(SftpConnectionUse.Data, c => c.WriteAllBytes(path, []));
             }
             InvalidateCache(path);
             return GetFileInfo(path, fileDesc, out fileInfo);
@@ -900,15 +1110,19 @@ public class SftpFileSystem : FileSystemBase
         // Slow path — actually push the timestamp to the server.
         try
         {
-            using var lease = _pool.Acquire();
-            var attrs = lease.Client.GetAttributes(path);
+            Connections.Run(SftpConnectionUse.Metadata, c =>
+            {
+                var attrs = c.GetAttributes(path);
 
-            attrs.LastWriteTime = DateTime.FromFileTimeUtc((long)lastWriteTime);
+                attrs.LastWriteTime = DateTime.FromFileTimeUtc((long)lastWriteTime);
 
-            if (lastAccessTime != 0 && lastAccessTime != ulong.MaxValue)
-                attrs.LastAccessTime = DateTime.FromFileTimeUtc((long)lastAccessTime);
+                if (lastAccessTime != 0 && lastAccessTime != ulong.MaxValue)
+                {
+                    attrs.LastAccessTime = DateTime.FromFileTimeUtc((long)lastAccessTime);
+                }
 
-            lease.Client.SetAttributes(path, attrs);
+                c.SetAttributes(path, attrs);
+            });
 
             InvalidateFileOnly(path);
             return GetFileInfo(path, fileDesc, out fileInfo);
@@ -934,36 +1148,34 @@ public class SftpFileSystem : FileSystemBase
             {
                 lock (ctx.Lock)
                 {
-                    // Flush any queued async writes so a read-after-write on the same
-                    // handle observes the freshly-written bytes.
+                    // End any streamed upload and flush queued async writes so a
+                    // read-after-write on the same handle observes the written bytes
+                    // (PIPE-6). An upload failure stays kept for Write, Flush and Cleanup.
+                    ctx.RetireUploadUnsafe("read");
                     ctx.DrainWriteBehind();
 
-                    // Try the prefetch buffer first — zero-cost if it matches.
-                    int prefetched = ctx.TryReadFromPrefetch((long)offset, buf, 0, (int)length);
-                    if (prefetched > 0)
+                    int read = ctx.ReadFullyUnsafe((long)offset, buf, (int)length);
+                    if (read > 0)
                     {
-                        Marshal.Copy(buf, 0, buffer, prefetched);
-                        bytesTransferred = (uint)prefetched;
-                        ctx.MaybeStartPrefetch((long)offset, prefetched);
+                        Marshal.Copy(buf, 0, buffer, read);
                     }
-                    else
-                    {
-                        var stream = ctx.GetOrOpenStreamUnsafe();
-                        stream.Seek((long)offset, SeekOrigin.Begin);
-                        int read = stream.Read(buf, 0, (int)length);
-                        if (read > 0) Marshal.Copy(buf, 0, buffer, read);
-                        bytesTransferred = (uint)read;
-                        ctx.MaybeStartPrefetch((long)offset, read);
-                    }
+
+                    bytesTransferred = (uint)read;
                 }
             }
             else
             {
-                using var lease = _pool.Acquire();
-                using var s = lease.Client.OpenRead((string)fileNode);
-                s.Seek((long)offset, SeekOrigin.Begin);
-                int read = s.Read(buf, 0, (int)length);
-                if (read > 0) Marshal.Copy(buf, 0, buffer, read);
+                int read = Connections.Run(SftpConnectionUse.Data, c =>
+                {
+                    using var s = c.Open((string)fileNode, FileMode.Open, FileAccess.Read);
+                    s.Seek((long)offset, SeekOrigin.Begin);
+                    return ReadFully(s, buf, (int)length);
+                });
+                if (read > 0)
+                {
+                    Marshal.Copy(buf, 0, buffer, read);
+                }
+
                 bytesTransferred = (uint)read;
             }
 
@@ -973,7 +1185,11 @@ public class SftpFileSystem : FileSystemBase
                 return STATUS_END_OF_FILE;
             return STATUS_SUCCESS;
         }
-        catch (SshException ex) { return MapException(ex); }
+        catch (Exception ex) when (ex is SshException || SftpConnectionOwner.IsConnectionFailure(ex))
+        {
+            (fileDesc as FileContext)?.OnReadFailure(ex);
+            return StatusFor(ex);
+        }
         finally { ArrayPool<byte>.Shared.Return(buf); }
     }
 
@@ -1002,6 +1218,13 @@ public class SftpFileSystem : FileSystemBase
                     {
                         lock (ctx.Lock)
                         {
+                            if (ctx.RetireUploadUnsafe("constrained-or-append") is { } uploadError)
+                            {
+                                throw Rethrowable(uploadError);
+                            }
+
+                            ctx.ThrowIfWriteFailedUnsafe();
+                            TransferStatistics.Count("write.path.primary-constrained-or-append");
                             ctx.DrainWriteBehind();
                             long fileLen = ctx.GetLengthUnsafe();
                             long writeAt = (long)offset;
@@ -1018,7 +1241,6 @@ public class SftpFileSystem : FileSystemBase
                             ctx.WriteAtUnsafe(writeAt, buf, (int)length);
                             ctx.FlushUnsafe();
                             bytesTransferred = length;
-                            ctx.ResetReadAhead();
                             InvalidateWriteCaches(ctx, path);
                             if (ctx.TryBuildWriteResult(out fileInfo))
                                 return STATUS_SUCCESS;
@@ -1028,22 +1250,40 @@ public class SftpFileSystem : FileSystemBase
                     finally { ArrayPool<byte>.Shared.Return(buf); }
                 }
 
-                // Fast path — copy the block into a pooled buffer and hand it to the
-                // async write-behind engine, which fans writes across several SFTP
-                // handles to fill the link.  Enqueue is done WITHOUT ctx.Lock held so
-                // back-pressure can't deadlock a concurrent drain.
+                // Fast path — copy the block into a pooled buffer. A sequential write to a
+                // file this handle created or truncated goes into the streamed upload,
+                // which keeps several writes in flight on one shared connection; Write
+                // waits there under ctx.Lock while the upload's window is full (its
+                // progress never needs ctx.Lock). Any other write retires the upload
+                // first and goes to the async write-behind engine, which spreads writes
+                // over handles on the shared connections. Enqueue there is done WITHOUT
+                // ctx.Lock held so back-pressure can't deadlock a concurrent drain.
                 var jobBuf = ArrayPool<byte>.Shared.Rent((int)length);
                 Marshal.Copy(buffer, jobBuf, 0, (int)length);
 
-                SftpWriteBehind wb;
-                lock (ctx.Lock)
+                SftpWriteBehind? wb = null;
+                try
                 {
-                    wb = ctx.AcquireWriteBehindUnsafe();
-                    ctx.ResetReadAhead();
-                    InvalidateWriteCaches(ctx, path);
+                    lock (ctx.Lock)
+                    {
+                        InvalidateWriteCaches(ctx, path);
+                        if (!ctx.TryWriteSequentialUnsafe((long)offset, jobBuf, (int)length))
+                        {
+                            TransferStatistics.Count("write.path.write-behind");
+                            wb = ctx.AcquireWriteBehindUnsafe();
+                        }
+                    }
+                }
+                finally
+                {
+                    if (wb is null)
+                    {
+                        ArrayPool<byte>.Shared.Return(jobBuf);
+                    }
                 }
 
-                wb.Write((long)offset, jobBuf, (int)length);   // takes ownership of jobBuf
+                // The streamed upload copied the block; otherwise the write-behind takes it.
+                wb?.Write((long)offset, jobBuf, (int)length);   // takes ownership of jobBuf
                 bytesTransferred = length;
 
                 lock (ctx.Lock) ctx.TryBuildWriteResult(out fileInfo);
@@ -1055,8 +1295,7 @@ public class SftpFileSystem : FileSystemBase
                 try
                 {
                     Marshal.Copy(buffer, buf, 0, (int)length);
-                    using var lease = _pool.Acquire();
-                    var existing = lease.Client.ReadAllBytes(path);
+                    var existing = Connections.Run(SftpConnectionUse.Data, c => c.ReadAllBytes(path));
                     long writeAt = writeToEndOfFile ? existing.Length : (long)offset;
 
                     if (constrainedIo)
@@ -1071,7 +1310,7 @@ public class SftpFileSystem : FileSystemBase
                     var  merged  = new byte[newSize];
                     Buffer.BlockCopy(existing, 0, merged, 0, existing.Length);
                     Buffer.BlockCopy(buf,      0, merged, (int)writeAt, (int)length);
-                    lease.Client.WriteAllBytes(path, merged);
+                    Connections.Run(SftpConnectionUse.Data, c => c.WriteAllBytes(path, merged));
                     bytesTransferred = length;
 
                     InvalidateCache(path);
@@ -1106,44 +1345,51 @@ public class SftpFileSystem : FileSystemBase
         fileName = default!;
         fileInfo = default;
 
-        try
+        // A listing failure is not caught here: it propagates to WinFsp, which turns
+        // it into an error status through ExceptionHandler instead of reporting an
+        // empty or shortened folder (DIR-6).
+        if (context is null)
         {
-            if (context is null)
+            var remoteDirPath = (string)fileNode;
+            var entries = GetDirectoryEntriesCached(remoteDirPath);
+
+            // Every page of a listing uses the same ordinal order (the cached list is
+            // stored sorted), and a later page resumes with the first name that sorts
+            // strictly after the marker, whether or not the marker is still listed.
+            var start = marker is null ? 0 : FirstIndexAfter(entries, marker);
+            context = entries.Skip(start).GetEnumerator();
+        }
+
+        var enumerator = (IEnumerator<(string Name, FileInfo Info)>)context;
+        if (enumerator.MoveNext())
+        {
+            fileName = enumerator.Current.Name;
+            fileInfo = enumerator.Current.Info;
+            return true;
+        }
+
+        return false;
+    }
+
+    // Index of the first entry whose name sorts ordinally after marker, in a list
+    // sorted with StringComparer.Ordinal.
+    private static int FirstIndexAfter(List<(string Name, FileInfo Info)> entries, string marker)
+    {
+        int low = 0, high = entries.Count;
+        while (low < high)
+        {
+            var mid = low + (high - low) / 2;
+            if (string.CompareOrdinal(entries[mid].Name, marker) <= 0)
             {
-                var remoteDirPath = (string)fileNode;
-                var entries = GetDirectoryEntriesCached(remoteDirPath);
-
-                if (marker is not null)
-                {
-                    context = entries
-                        .OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
-                        .SkipWhile(e => string.Compare(e.Name, marker, StringComparison.OrdinalIgnoreCase) <= 0)
-                        .GetEnumerator();
-                }
-                else
-                {
-                    context = ((IEnumerable<(string Name, FileInfo Info)>)entries).GetEnumerator();
-                }
+                low = mid + 1;
             }
-
-            var enumerator = (IEnumerator<(string Name, FileInfo Info)>)context;
-            if (enumerator.MoveNext())
+            else
             {
-                fileName = enumerator.Current.Name;
-                fileInfo = enumerator.Current.Info;
-                return true;
+                high = mid;
             }
+        }
 
-            return false;
-        }
-        catch (SftpPermissionDeniedException)
-        {
-            return false;
-        }
-        catch (SshException)
-        {
-            return false;
-        }
+        return low;
     }
 
     /// <summary>
@@ -1159,9 +1405,29 @@ public class SftpFileSystem : FileSystemBase
 
         var attrExpiry = DateTime.UtcNow.Add(_attrCacheTtl);
 
-        using var lease = _pool.Acquire();
-        var entries = lease.Client
-            .ListDirectory(remoteDirPath)
+        // The whole listing is read before anything is cached, so a failure part-way
+        // through leaves no partial result cached for this folder.
+        List<(string Name, FileInfo Info)> entries;
+        if (_listDirectory is not null)
+        {
+            entries = BuildDirectoryEntries(remoteDirPath, _listDirectory(remoteDirPath), attrExpiry);
+        }
+        else
+        {
+            // Built inside Run, so a failure part-way through the listing is reported
+            // against the connection it happened on.
+            entries = Connections.Run(SftpConnectionUse.Metadata,
+                c => BuildDirectoryEntries(remoteDirPath, c.ListDirectory(remoteDirPath), attrExpiry));
+        }
+
+        _dirCache[remoteDirPath] = (entries, DateTime.UtcNow.Add(_dirCacheTtl));
+        return entries;
+    }
+
+    private List<(string Name, FileInfo Info)> BuildDirectoryEntries(
+        string remoteDirPath, IEnumerable<ISftpFile> listing, DateTime attrExpiry)
+    {
+        var entries = listing
             .Where(e => e.Name is not "." and not "..")
             .Where(e => !_hideDotFiles || !e.Name.StartsWith('.'))
             .Select(e =>
@@ -1173,7 +1439,8 @@ public class SftpFileSystem : FileSystemBase
             })
             .ToList();
 
-        _dirCache[remoteDirPath] = (entries, DateTime.UtcNow.Add(_dirCacheTtl));
+        // One stable order for every page of this listing (see ReadDirectoryEntry).
+        entries.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         return entries;
     }
 
@@ -1214,11 +1481,17 @@ public class SftpFileSystem : FileSystemBase
         {
             bool isDir = _attrCache.TryGetValue(path, out var cached) && cached.Attrs.IsDirectory;
 
-            using var lease = _pool.Acquire();
-            if (isDir)
-                lease.Client.DeleteDirectory(path);
-            else
-                lease.Client.DeleteFile(path);
+            Connections.Run(SftpConnectionUse.Metadata, c =>
+            {
+                if (isDir)
+                {
+                    c.DeleteDirectory(path);
+                }
+                else
+                {
+                    c.DeleteFile(path);
+                }
+            });
 
             InvalidateCache(path);
         }
@@ -1243,19 +1516,29 @@ public class SftpFileSystem : FileSystemBase
         var newPath = RemotePath(newFileName);
         try
         {
-            using var lease = _pool.Acquire();
-            try
+            Connections.Run(SftpConnectionUse.Metadata, c =>
             {
-                lease.Client.RenameFile(oldPath, newPath);
-            }
-            catch (SshException) when (replaceIfExists)
-            {
-                // SSH_FXP_RENAME fails if the destination exists on most servers,
-                // but WinFsp asked us to replace it (e.g. a move-with-overwrite).
-                // Remove the destination file, then retry the rename.
-                try { lease.Client.DeleteFile(newPath); } catch { /* not a plain file / already gone */ }
-                lease.Client.RenameFile(oldPath, newPath);
-            }
+                try
+                {
+                    c.RenameFile(oldPath, newPath);
+                }
+                catch (SshException ex) when (replaceIfExists && !SftpConnectionOwner.IsConnectionFailure(ex))
+                {
+                    // SSH_FXP_RENAME fails if the destination exists on most servers,
+                    // but WinFsp asked us to replace it (e.g. a move-with-overwrite).
+                    // Remove the destination file, then retry the rename.
+                    try
+                    {
+                        c.DeleteFile(newPath);
+                    }
+                    catch (SshException deleteError) when (!SftpConnectionOwner.IsConnectionFailure(deleteError))
+                    {
+                        // Not a plain file, or already gone.
+                    }
+
+                    c.RenameFile(oldPath, newPath);
+                }
+            });
             InvalidateCache(oldPath);
             InvalidateCache(newPath);
             return STATUS_SUCCESS;
@@ -1280,19 +1563,25 @@ public class SftpFileSystem : FileSystemBase
             {
                 lock (ctx.Lock)
                 {
+                    // Writes the upload accepted must land before the size changes; a
+                    // failure stays kept for Flush and Cleanup.
+                    ctx.RetireUploadUnsafe("set-size");
                     var stream = ctx.GetOrOpenStreamUnsafe();
                     stream.SetLength((long)newSize);
                     ctx.SetKnownLength((long)newSize);
+                    if (newSize == 0)
+                    {
+                        ctx.AllowUploadWhileEmptyUnsafe();
+                    }
                 }
             }
             else
             {
-                using var lease = _pool.Acquire();
-                var existing  = lease.Client.ReadAllBytes(path);
+                var existing = Connections.Run(SftpConnectionUse.Data, c => c.ReadAllBytes(path));
                 var truncated = new byte[newSize];
                 Buffer.BlockCopy(existing, 0, truncated, 0,
                     (int)Math.Min((ulong)existing.Length, newSize));
-                lease.Client.WriteAllBytes(path, truncated);
+                Connections.Run(SftpConnectionUse.Data, c => c.WriteAllBytes(path, truncated));
             }
             InvalidateCache(path);
             return GetFileInfo(path, fileDesc, out fileInfo);
@@ -1302,10 +1591,25 @@ public class SftpFileSystem : FileSystemBase
 
     // ── Error mapping ─────────────────────────────────────────────────────────
 
+    // An unreachable or unanswering server reaches Windows as a network or I/O
+    // error, never as "not found" (CONN-5); permission denied stays access denied.
     private static int MapException(SshException ex) => ex switch
     {
         SftpPermissionDeniedException => STATUS_ACCESS_DENIED,
-        SftpPathNotFoundException     => STATUS_OBJECT_NAME_NOT_FOUND,
-        _                             => STATUS_UNEXPECTED_IO_ERROR
+        SftpPathNotFoundException => STATUS_OBJECT_NAME_NOT_FOUND,
+        SshOperationTimeoutException => STATUS_IO_TIMEOUT,
+        SshConnectionException => STATUS_CONNECTION_DISCONNECTED,
+        _ => STATUS_UNEXPECTED_IO_ERROR,
+    };
+
+    private int StatusFor(Exception ex) => ExceptionHandler(ex);
+
+    // WinFsp turns an exception thrown by a callback (a listing, for example) into the
+    // status this returns.
+    public override int ExceptionHandler(Exception ex) => ex switch
+    {
+        SshException ssh => MapException(ssh),
+        _ when SftpConnectionOwner.IsConnectionFailure(ex) => STATUS_CONNECTION_DISCONNECTED,
+        _ => base.ExceptionHandler(ex),
     };
 }

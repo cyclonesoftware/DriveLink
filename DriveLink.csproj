@@ -40,6 +40,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="DriveLink.Import.Tests" />
+    <!-- The conformance harness prints the mount's transfer diagnostics (SftpTransferStatistics). -->
+    <InternalsVisibleTo Include="DriveLink.Conformance" />
   </ItemGroup>
 
   <!--

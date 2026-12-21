@@ -70,3 +70,14 @@ See [current behavior and limits](sshnet-security.md). On 2026-11-28 the person
 closed GHSA-mggc-4xg6-vcxf and GHSA-q939-rpr3-3284. Live handshake/mounting and
 broader security checks stay gaps. The narrow gate still fails if either advisory
 applies again, or if a new high or critical SSH.NET subtree finding appears.
+
+## Proposed addition, 2026-12-19: mount connection bursts (awaiting review)
+
+Status: proposed by the agent. The person accepted the default "add the threat after
+review" for the [connection-budget spec](specs/sftp-connection-budget.md) on
+2026-12-19 ("Accept the defaults"). This row is not reviewed or agreed yet, and it does
+not widen the scope statement above.
+
+| Threat | Existing contract / uncertainty | Proposed requirement |
+|---|---|---|
+| Client connection bursts trip server rate limits or intrusion protection, making the drive unavailable and risking a ban of the user's address | The mount opens connections on demand (pool, overflow, per-file write workers); measured 11 open at once and 15 s stalls under `ufw limit` ([evidence](evidence/sftp-performance-baseline-2026-12-19.md)) | CONN-1 and CONN-2 in the connection-budget spec; [ADR 0002](adr/0002-mount-operations-share-a-small-fixed-set-of-sftp-sessions.md) (Accepted 2026-12-20). Host-key verification on every connection stays SSHNET-SEC-2 (CONN-8). |

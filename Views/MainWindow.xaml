@@ -223,8 +223,8 @@
                                Foreground="{StaticResource TextSecondary}"/>
                   </Button>
 
-                  <!-- Reconnect — only when the session dropped -->
-                  <Button ToolTip="Reconnect this dropped connection"
+                  <!-- Reconnect — only while the dropped session is being retried -->
+                  <Button ToolTip="Retry the connection now"
                           Command="{Binding DataContext.ReconnectCommand,
                                             RelativeSource={RelativeSource AncestorType=ListBox}}"
                           CommandParameter="{Binding}"
