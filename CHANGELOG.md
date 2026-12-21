@@ -13,9 +13,18 @@
   publishing refuses an SDK that would bundle an older runtime.
 - `global.json` now asks for SDK 10.0.405 and rolls forward to newer 10.0 SDKs, so a
   fresh clone builds with any current .NET 10 SDK. The check still requires 10.0.405.
-- `%ProgramData%\DriveLink\system.json` is ignored unless administrators own and
-  control it (`SystemConfigUntrusted` in the log). The MSI now creates that folder
-  locked to administrators. See the deployment guide for repairing existing folders.
+- The MSI now creates `%ProgramData%\DriveLink` locked to administrators.
+
+### Folder listings, connections and transfer speed (2026-12-20)
+- Large folders now list every file exactly once. Before, a 2,000-file folder could show
+  only 702 entries, with files missing and others repeated. A listing that fails now
+  reports an error instead of an empty or short folder.
+- Drives on the same server share a few SFTP connections instead of opening more for each
+  open file, so servers that limit new connections no longer stall copies.
+- A connection failure is no longer reported as a missing file or folder, and DriveLink
+  reconnects by itself after the connection drops.
+- Copies run close to the speed of the connection. In a live test, a 64 MiB file went from
+  0.28 to 8.85 MiB/s writing and from 0.50 to 9.79 MiB/s reading.
 
 ### Signed managed configuration (2026-12-21)
 - IT-managed connections and settings now arrive as one signed document. DriveLink
