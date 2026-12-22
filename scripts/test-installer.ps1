@@ -33,13 +33,21 @@ function Invoke-Installer([string] $File, [string] $Arguments) {
 
 if (@(Get-Installed).Count -gt 0) { throw 'DriveLink is already installed. Use a clean machine.' }
 
-# An older release: the same package with an earlier version and its own product code.
+# An older release: the same package with an earlier version, its own product code, and the
+# upgrade rules a build of that version has (replace up to 26.1.1, refuse if newer is found).
 $old = Join-Path $work 'older.msi'
 Copy-Item $msi $old
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $database = $installer.OpenDatabase($old, 1)
-foreach ($change in @{ ProductVersion = '26.1.1'; ProductCode = "{$([guid]::NewGuid().ToString().ToUpperInvariant())}" }.GetEnumerator()) {
-    $view = $database.OpenView("UPDATE ``Property`` SET ``Value`` = '$($change.Value)' WHERE ``Property`` = '$($change.Key)'")
+$oldCode = "{$([guid]::NewGuid().ToString().ToUpperInvariant())}"
+foreach ($sql in @(
+        "UPDATE ``Property`` SET ``Value`` = '26.1.1' WHERE ``Property`` = 'ProductVersion'"
+        "UPDATE ``Property`` SET ``Value`` = '$oldCode' WHERE ``Property`` = 'ProductCode'"
+        'DELETE FROM `Upgrade`'
+        "INSERT INTO ``Upgrade`` (``UpgradeCode``, ``VersionMax``, ``Attributes``, ``ActionProperty``) VALUES ('$upgradeCode', '26.1.1', 513, 'WIX_UPGRADE_DETECTED')"
+        "INSERT INTO ``Upgrade`` (``UpgradeCode``, ``VersionMin``, ``Attributes``, ``ActionProperty``) VALUES ('$upgradeCode', '26.1.1', 2, 'WIX_DOWNGRADE_DETECTED')"
+    )) {
+    $view = $database.OpenView($sql)
     $view.Execute()
     $view.Close()
     $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
@@ -72,6 +80,7 @@ Assert-That ((Get-Setting AppName) -ceq 'Contoso Drive Mapper') 'branding set by
 Write-Host '== Refuse a downgrade'
 $code = Invoke-Installer msiexec "/i `"$old`" /qn /norestart /l*v `"$work\3.log`""
 Assert-That ($code -ne 0) "older version is refused (exit $code)"
+Assert-That ([bool](Select-String -Path "$work\3.log" -SimpleMatch 'A newer version of DriveLink is already installed' -Quiet)) 'the refusal says a newer version is installed'
 Assert-That (@(Get-Installed).Count -eq 1 -and (Test-Path $exe)) 'the newer version is still installed'
 
 Write-Host '== Uninstall'
