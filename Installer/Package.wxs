@@ -86,6 +86,8 @@
       <RegistryValue Root="HKCU" Key="SOFTWARE\$(var.AppName)\Installer" Name="Shortcut" Value="1" Type="integer" KeyPath="yes"/>
     </Component>
 
+    <!-- Without this WixUI shows its "Lorem ipsum" placeholder as the licence. -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)"/>
     <ui:WixUI Id="WixUI_Minimal"/>
   </Package>
 </Wix>

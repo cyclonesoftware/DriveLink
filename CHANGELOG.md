@@ -48,7 +48,9 @@
   draft releases from version tags. See Releasing in the README.
 - The MSI is now one self-contained file. Before, the app files were in a separate
   `cab1.cab` that had to stay beside it.
-- Builds and installers now include `LICENSE` and `THIRD-PARTY-NOTICES.md`.
+- Builds and installers now include `LICENSE` and `THIRD-PARTY-NOTICES.md`, and both
+  installers show the AGPL-3.0 text. Before, the MSI showed placeholder text.
+- Source, issue and support links now point to `github.com/cyclonesoftware/DriveLink`.
 
 ### Licensing
 - Relicensed DriveLink, including the installer, ADMX/ADML templates and deployment

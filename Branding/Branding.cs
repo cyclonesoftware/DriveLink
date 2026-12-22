@@ -18,9 +18,9 @@ public static class Branding
     public const string Description       = "SFTP drive mounting for Windows via WinFsp and SSH.NET.";
 
     // ── URLs ─────────────────────────────────────────────────────────
-    public const string SponsorUrl        = "https://github.com/node804/DriveLink";
-    public const string WhiteLabelUrl     = "https://github.com/node804/DriveLink/issues";
-    public const string AppUrl            = "https://github.com/node804/DriveLink";
+    public const string SponsorUrl        = "https://github.com/cyclonesoftware/DriveLink";
+    public const string WhiteLabelUrl     = "https://github.com/cyclonesoftware/DriveLink/issues";
+    public const string AppUrl            = "https://github.com/cyclonesoftware/DriveLink";
 
     // ── Registry paths (derived from AppName) ─────────────────────────
     public const string RegistryPolicies  = @"SOFTWARE\Policies\" + AppName;

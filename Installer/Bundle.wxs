@@ -12,8 +12,8 @@
 
     <BootstrapperApplication>
       <bal:WixStandardBootstrapperApplication
-          Theme="hyperlinkSidebarLicense"
-          LicenseUrl="$(var.AppUrl)"
+          Theme="rtfLicense"
+          LicenseFile="$(var.LicenseRtf)"
           LocalizationFile="Branding.wxl"
           SuppressOptionsUI="yes"
           SuppressRepair="yes" />
