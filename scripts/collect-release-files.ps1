@@ -17,6 +17,23 @@ if (Get-ChildItem -LiteralPath $built -Filter '*.cab' -Recurse -File) {
     throw 'The MSI has an external cabinet; it must be embedded. Clean Installer/bin and rebuild.'
 }
 
+# WixUI shows placeholder text as the licence unless the MSI supplies its own.
+$installer = New-Object -ComObject WindowsInstaller.Installer
+$database = $installer.OpenDatabase((Join-Path $built 'en-US/DriveLink.Installer.msi'), 0)
+$view = $database.OpenView('SELECT `Text` FROM `Control` WHERE `Type` = ''ScrollableText''')
+$licenceTexts = @()
+try {
+    $view.Execute()
+    while ($record = $view.Fetch()) { $licenceTexts += $record.StringData(1) }
+    $view.Close()
+}
+finally {
+    foreach ($item in $view, $database, $installer) { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($item) }
+}
+if ($licenceTexts.Count -eq 0 -or @($licenceTexts | Where-Object { $_ -notmatch 'GNU AFFERO GENERAL PUBLIC LICENSE' }).Count -gt 0) {
+    throw 'The MSI licence page does not show the AGPL text. Check WixUILicenseRtf in Installer/Package.wxs.'
+}
+
 $null = New-Item -ItemType Directory -Path $OutDir
 Copy-Item -LiteralPath (Join-Path $built 'DriveLink.Bundle.exe') "$OutDir/DriveLink-$version-setup.exe"
 Copy-Item -LiteralPath (Join-Path $built 'en-US/DriveLink.Installer.msi') "$OutDir/DriveLink-$version.msi"

@@ -32,8 +32,10 @@
     <Version>26.12.21</Version>
     <!-- Branding: override with -p:AppName="Client Name" -p:AppUrl="https://..." -->
     <AppName Condition="'$(AppName)' == ''">DriveLink</AppName>
-    <AppUrl  Condition="'$(AppUrl)'  == ''">https://github.com/node804/DriveLink</AppUrl>
-    <DefineConstants>AppName=$(AppName);AppUrl=$(AppUrl)</DefineConstants>
+    <AppUrl  Condition="'$(AppUrl)'  == ''">https://github.com/cyclonesoftware/DriveLink</AppUrl>
+    <!-- Licence page text, generated from the repository LICENSE by the target below. -->
+    <LicenseRtf>$(MSBuildThisFileDirectory)obj\msi-license.rtf</LicenseRtf>
+    <DefineConstants>AppName=$(AppName);AppUrl=$(AppUrl);LicenseRtf=$(LicenseRtf)</DefineConstants>
     <!-- Exclude Bundle.wxs from this MSI project (SDK auto-includes all .wxs) -->
     <DefaultItemExcludes>$(DefaultItemExcludes);Bundle.wxs</DefaultItemExcludes>
     <!-- Publish output directory used by Heat harvesting -->
@@ -100,6 +102,10 @@
     <MakeDir Directories="$(AdmxOutDir)\en-US" />
     <Exec Command="powershell -NoProfile -Command &quot;(Get-Content '$(MSBuildThisFileDirectory)..\deploy\ADMX\DriveLink.admx' -Raw) -replace 'DriveLink','$(AppName)' | Set-Content '$(AdmxOutDir)\$(AppName).admx' -Encoding UTF8&quot;" />
     <Exec Command="powershell -NoProfile -Command &quot;(Get-Content '$(MSBuildThisFileDirectory)..\deploy\ADMX\en-US\DriveLink.adml' -Raw) -replace 'DriveLink','$(AppName)' | Set-Content '$(AdmxOutDir)\en-US\$(AppName).adml' -Encoding UTF8&quot;" />
+  </Target>
+
+  <Target Name="GenerateLicenseRtf" BeforeTargets="BeforeBuild">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\scripts\new-license-rtf.ps1&quot; -OutFile &quot;$(LicenseRtf)&quot;" />
   </Target>
 
 </Project>
