@@ -145,8 +145,8 @@ dotnet build Installer\DriveLink.Installer.wixproj -c Release -p:AppName="Contos
 dotnet build Installer\DriveLink.Bundle.wixproj    -c Release -p:AppName="Contoso Drive Mapper" -p:AppUrl="https://helpdesk.contoso.com"
 ```
 
-Branding can also be applied at install time via the `APPNAME` MSI property or the
-bootstrapper's `/BundleAppName` switch; see the [deployment guide](deploy/README.md).
+Without rebuilding, administrators can change the displayed name and support link through
+Group Policy or the registry; see the [deployment guide](deploy/README.md).
 A rebranded build distributed under a non-open-source license is no longer covered by
 the WinFsp FLOSS exception; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
@@ -166,7 +166,8 @@ tests are in the [conformance harness](tests/DriveLink.Conformance/README.md).
 GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs these stages for every pull
 request and push to `master`, except that C# style is report-only for now. It also
 refuses high or critical NuGet advisories and builds the MSI and setup bundle, which it
-keeps for 14 days. It does not install DriveLink or mount a drive.
+keeps for 14 days. It installs, upgrades and removes them on the runner
+([test-installer.ps1](scripts/test-installer.ps1)), but does not mount a drive.
 
 ### Releasing
 
@@ -198,7 +199,7 @@ Also update the app version expected by
 
 `scripts/check-release-version.ps1` fails when they disagree.
 
-Install, upgrade and uninstall of `26.12.21` have not been run.
+CI tests install, upgrade and uninstall. Mounting with the installed build is a manual check.
 
 ---
 
