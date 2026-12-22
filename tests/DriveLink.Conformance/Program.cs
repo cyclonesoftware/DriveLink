@@ -7,6 +7,7 @@ using DriveLink.Helpers;
 using DriveLink.Models;
 using DriveLink.Services;
 using Fsp;
+using Renci.SshNet;
 
 namespace DriveLink.Conformance;
 
@@ -30,6 +31,24 @@ namespace DriveLink.Conformance;
 ///   DRIVELINK_TEST_REMOTE    (remote root path the mount maps to; default "/")
 ///   DRIVELINK_TEST_DRIVE     (drive letter to use; default first free from Z down)
 ///   DRIVELINK_TEST_LARGE_MB  (size of the throughput test file; default 64)
+///   DRIVELINK_TEST_HOSTKEY   (SHA256 host-key fingerprint; pins the mount and enables
+///                             the browsing tests, which seed folders over direct SFTP)
+///   DRIVELINK_TEST_BROWSE_FILES (files in the large-folder test; default 2000)
+///   DRIVELINK_TEST_PROBE_WRITE_MIBS, DRIVELINK_TEST_PROBE_READ_MIBS (optional: the
+///                             throughput probe's streamed-upload and download MiB/s from
+///                             the same session; the large-file test then enforces PIPE-9's
+///                             floor of half each rate)
+///   DRIVELINK_TEST_THREADPOOL_MIN (optional diagnostic: raise the thread pool's minimum
+///                             worker threads before mounting. SSH.NET runs upload
+///                             acknowledgements and read-ahead on the thread pool; compare a
+///                             run with and without it to see whether pool delays slow the drive)
+///
+/// After each test the mount's own transfer counters are printed under "[drive]": which
+/// write path each write took, why a streamed upload ended, window waits, acknowledgement
+/// lag, upload input waits, handle reads and seeks, and the thread pool's peak backlog.
+///
+/// Every WinFsp callback is timed (see <see cref="TimingFileSystem"/>) and SSH
+/// connections to the server are counted; each test prints its own breakdown.
 ///
 /// Exit code = number of failed tests (0 = all passed).
 /// </summary>
@@ -37,6 +56,10 @@ internal static class Program
 {
     private static int _passed;
     private static int _failed;
+    private static int _skipped;
+    private static readonly CallStats Stats = new();
+    private static ConnectionSampler? _sampler;
+    private static SftpFileSystem? _fs;
 
     private static int Main()
     {
@@ -52,6 +75,15 @@ internal static class Program
         Console.WriteLine($"DriveLink conformance harness");
         Console.WriteLine($"  server : {cfg.Username}@{cfg.Host}:{cfg.Port}  remote={cfg.RemotePath}");
         Console.WriteLine($"  mount  : {cfg.Drive}:   large-file test = {cfg.LargeMb} MiB");
+        if (cfg.ThreadPoolMin is { } poolMin)
+        {
+            ThreadPool.GetMinThreads(out _, out var ioMin);
+            ThreadPool.SetMinThreads(poolMin, Math.Max(ioMin, poolMin));
+        }
+
+        ThreadPool.GetMinThreads(out var workerMin, out _);
+        Console.WriteLine($"  threads: {Environment.ProcessorCount} processors, thread pool minimum {workerMin} workers" +
+            (cfg.ThreadPoolMin is null ? " (default)" : " (DRIVELINK_TEST_THREADPOOL_MIN)"));
         Console.WriteLine();
 
         var profile = new ConnectionProfile
@@ -72,8 +104,27 @@ internal static class Program
             profile.PasswordEncrypted = CredentialHelper.Encrypt(cfg.Password!);
         }
 
+        if (cfg.HostKey is not null)
+        {
+            profile.HostKeyFingerprint = cfg.HostKey;   // pinned: a mismatch refuses the mount
+        }
+
+        try { _sampler = new ConnectionSampler(cfg.Host, cfg.Port); }
+        catch (Exception ex) { Console.WriteLine($"  (connection counting unavailable: {ex.GetType().Name})"); }
+
+        // Open the browsing tests' seeding connection now, before the mount opens its
+        // own, so those tests never need a new connection late in the run.
+        SftpClient? direct = null;
+        string? browseSkipReason = cfg.HostKey is null ? "set DRIVELINK_TEST_HOSTKEY to enable them" : null;
+        if (cfg.HostKey is not null)
+        {
+            try { direct = Browsing.OpenDirectClient(cfg); }
+            catch (Exception ex) { browseSkipReason = $"seeding connection failed: {ex.GetType().Name}: {ex.Message}"; }
+        }
+
         var fs   = new SftpFileSystem(profile, hideDotFiles: false);
-        var host = new FileSystemHost(fs)
+        _fs = fs;
+        var host = new FileSystemHost(new TimingFileSystem(fs, Stats))
         {
             FileSystemName           = "DriveLink",
             FileInfoTimeout          = 15_000,
@@ -101,11 +152,29 @@ internal static class Program
         }
 
         string root = $"{cfg.Drive}:\\drivelink-conformance-{Guid.NewGuid():N}";
+        string browseName = $"drivelink-browse-{Guid.NewGuid():N}";
         try
         {
             WaitForDrive(cfg.Drive);
             Directory.CreateDirectory(root);
-            RunBattery(root, cfg);
+            if (cfg.BrowseOnly)
+            {
+                Skip("file-operation battery", "DRIVELINK_TEST_ONLY=browse");
+            }
+            else
+            {
+                RunBattery(root, cfg);
+            }
+
+            Console.WriteLine();
+            if (direct is null)
+            {
+                Skip("browsing tests", browseSkipReason!);
+            }
+            else
+            {
+                Browsing.Run(direct, cfg, browseName);
+            }
         }
         catch (Exception ex)
         {
@@ -114,14 +183,22 @@ internal static class Program
         }
         finally
         {
+            // Large seeded folders are removed over direct SFTP, not through the mount.
+            if (direct is not null)
+            {
+                Browsing.DeleteRemoteTree(direct, Browsing.RemoteJoin(cfg.RemotePath, browseName));
+            }
+
             try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
             try { host.Unmount(); } catch { }
             try { host.Dispose(); } catch { }
             try { fs.Disconnect(); } catch { }
+            try { direct?.Dispose(); } catch { }
+            _sampler?.Dispose();
         }
 
         Console.WriteLine();
-        Console.WriteLine($"===== {_passed} passed, {_failed} failed =====");
+        Console.WriteLine($"===== {_passed} passed, {_failed} failed, {_skipped} skipped =====");
         return _failed;
     }
 
@@ -146,14 +223,17 @@ internal static class Program
             var writeHash = WritePatternStreaming(path, size, seed: 7);
             sw.Stop();
             double writeMbps = size / 1024.0 / 1024.0 / Math.Max(sw.Elapsed.TotalSeconds, 0.001);
+            PrintBreakdown("write phase");
 
             sw.Restart();
             var readHash = HashFileStreaming(path);
             sw.Stop();
             double readMbps = size / 1024.0 / 1024.0 / Math.Max(sw.Elapsed.TotalSeconds, 0.001);
+            PrintBreakdown("read phase");
 
             Console.WriteLine($"      write {writeMbps,7:F2} MB/s   read {readMbps,7:F2} MB/s");
             AssertHashEqual(writeHash, readHash, "large file integrity");
+            CheckSequentialFloor(cfg, writeMbps, readMbps);
         });
 
         Test("overwrite existing file (replace content)", () =>
@@ -275,21 +355,66 @@ internal static class Program
 
     // ── Test plumbing ─────────────────────────────────────────────────────────────
 
-    private static void Test(string name, Action body)
+    internal static void Test(string name, Action body)
     {
         Console.Write($"  {name} ... ");
+        Stats.Reset();
+        _sampler?.SnapshotAndReset();
+        var sw = Stopwatch.StartNew();
         try
         {
             body();
             _passed++;
             WriteColored("PASS", ConsoleColor.Green);
-            Console.WriteLine();
+            Console.WriteLine($"  ({sw.Elapsed.TotalSeconds:F1} s)");
         }
         catch (Exception ex)
         {
             _failed++;
             WriteColored("FAIL", ConsoleColor.Red);
-            Console.WriteLine($"  {ex.Message}");
+            Console.WriteLine($"  ({sw.Elapsed.TotalSeconds:F1} s)  {ex.Message}");
+        }
+
+        PrintBreakdown(null);
+    }
+
+    internal static void Skip(string name, string reason)
+    {
+        _skipped++;
+        Console.Write($"  {name} ... ");
+        WriteColored("SKIPPED", ConsoleColor.Yellow);
+        Console.WriteLine($"  {reason}");
+    }
+
+    /// <summary>Prints the WinFsp call timings and SSH connection counts since the last reset.</summary>
+    internal static void PrintBreakdown(string? label)
+    {
+        var lines = Stats.SummarizeAndReset(top: 6);
+        var driveLines = _fs?.TransferStatistics.SummarizeAndReset() ?? new List<string>();
+        var (opened, peak) = _sampler?.SnapshotAndReset() ?? (-1, -1);
+        if (lines.Count == 0 && driveLines.Count == 0 && opened <= 0)
+        {
+            return;
+        }
+
+        if (label is not null)
+        {
+            Console.WriteLine($"      [{label}]");
+        }
+
+        foreach (var line in lines)
+        {
+            Console.WriteLine($"      {line}");
+        }
+
+        foreach (var line in driveLines)
+        {
+            Console.WriteLine($"      [drive] {line}");
+        }
+
+        if (opened >= 0)
+        {
+            Console.WriteLine($"      SSH connections opened {opened}, most open at once {peak}");
         }
     }
 
@@ -303,7 +428,7 @@ internal static class Program
 
     // ── Data helpers ──────────────────────────────────────────────────────────────
 
-    private static byte[] Pattern(int length, int seed)
+    internal static byte[] Pattern(int length, int seed)
     {
         var rng  = new Random(seed);
         var data = new byte[length];
@@ -349,6 +474,40 @@ internal static class Program
             throw new Exception($"{what}: content mismatch");
     }
 
+    // PIPE-9 (docs/specs/sftp-pipelined-io.md): each drive direction must reach at least
+    // half of the throughput probe's rate for the same direction, host and size, measured
+    // in the same session. The harness cannot measure the probe itself, so the person
+    // passes the probe's streamed-upload and download rates in MiB/s. Without them the
+    // floor is reported as not checked, never as passed.
+    private static void CheckSequentialFloor(Config cfg, double writeMibs, double readMibs)
+    {
+        if (cfg.ProbeWriteMibs is not { } probeWrite || cfg.ProbeReadMibs is not { } probeRead)
+        {
+            Console.WriteLine("      PIPE-9 floor NOT CHECKED: set DRIVELINK_TEST_PROBE_WRITE_MIBS and " +
+                "DRIVELINK_TEST_PROBE_READ_MIBS to the probe's streamed-upload and download MiB/s from this session");
+            return;
+        }
+
+        if (cfg.LargeMb != 64)
+        {
+            Console.WriteLine($"      PIPE-9 note: the criterion is stated for 64 MiB; this run used {cfg.LargeMb} MiB");
+        }
+
+        double writeFloor = probeWrite / 2;
+        double readFloor = probeRead / 2;
+        Console.WriteLine($"      PIPE-9 floor: write {writeMibs:F2} >= {writeFloor:F2} (half of probe {probeWrite:F2}), " +
+            $"read {readMibs:F2} >= {readFloor:F2} (half of probe {probeRead:F2}) MiB/s");
+        if (writeMibs < writeFloor || readMibs < readFloor)
+        {
+            throw new Exception($"PIPE-9 floor missed: write {writeMibs:F2} (floor {writeFloor:F2}), " +
+                $"read {readMibs:F2} (floor {readFloor:F2}) MiB/s");
+        }
+    }
+
+    private static double? ParseRate(string? value) =>
+        double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rate)
+        && rate > 0 ? rate : null;
+
     private static void AssertHashEqual(byte[] a, byte[] b, string what)
     {
         if (!a.AsSpan().SequenceEqual(b))
@@ -368,8 +527,11 @@ internal static class Program
 
     // ── Config ──────────────────────────────────────────────────────────────────
 
-    private sealed class Config
+    internal sealed class Config
     {
+        public string? HostKey { get; init; }
+        public bool BrowseOnly { get; init; }
+        public required int BrowseFiles { get; init; }
         public required string Host { get; init; }
         public required int Port { get; init; }
         public required string Username { get; init; }
@@ -379,6 +541,9 @@ internal static class Program
         public required string RemotePath { get; init; }
         public required char Drive { get; init; }
         public required int LargeMb { get; init; }
+        public double? ProbeWriteMibs { get; init; }
+        public double? ProbeReadMibs { get; init; }
+        public int? ThreadPoolMin { get; init; }
 
         public static Config FromEnvironment()
         {
@@ -404,6 +569,12 @@ internal static class Program
                 Password = pass, KeyPath = key, KeyPass = Opt("DRIVELINK_TEST_KEYPASS"),
                 RemotePath = Opt("DRIVELINK_TEST_REMOTE") ?? "/",
                 Drive = drive, LargeMb = mb,
+                ProbeWriteMibs = ParseRate(Opt("DRIVELINK_TEST_PROBE_WRITE_MIBS")),
+                ProbeReadMibs = ParseRate(Opt("DRIVELINK_TEST_PROBE_READ_MIBS")),
+                ThreadPoolMin = int.TryParse(Opt("DRIVELINK_TEST_THREADPOOL_MIN"), out var tp) && tp is > 0 and <= 512 ? tp : null,
+                HostKey = string.IsNullOrWhiteSpace(Opt("DRIVELINK_TEST_HOSTKEY")) ? null : Opt("DRIVELINK_TEST_HOSTKEY")!.Trim(),
+                BrowseOnly = string.Equals(Opt("DRIVELINK_TEST_ONLY"), "browse", StringComparison.OrdinalIgnoreCase),
+                BrowseFiles = int.TryParse(Opt("DRIVELINK_TEST_BROWSE_FILES"), out var bf) && bf > 0 && bf <= 50_000 ? bf : 2000,
             };
         }
 

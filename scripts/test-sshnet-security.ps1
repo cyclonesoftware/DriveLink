@@ -29,19 +29,28 @@ Case 'Reviewed dependency and SDK/VSTest contracts are current' {
     Assert-True ($test.Project.PropertyGroup.UseMicrosoftTestingPlatformRunner -contains 'false') 'VSTest contract changed.'
     Assert-True ($test.Project.PropertyGroup.IsTestingPlatformApplication -contains 'false') 'VSTest opt-out changed.'
 }
-Case 'Tested policy is consumed by mount/monitor and diagnostic callbacks' {
-    $mount = Get-Content (Join-Path $root 'Services/SftpFileSystem.cs') -Raw
+Case 'Tested policy is consumed by mount connection owner and diagnostic callbacks' {
+    # ADR 0002: every mount connection is opened by one factory and verified by one owner callback.
+    $owner = Get-Content (Join-Path $root 'Services/SftpConnectionOwner.cs') -Raw
+    $factory = Get-Content (Join-Path $root 'Services/SshNetSftpConnection.cs') -Raw
     $diagnostic = Get-Content (Join-Path $root 'Services/ConnectionTestService.cs') -Raw
-    Assert-True ($mount -match 'HostKeyPolicy\.Evaluate\(' -and $diagnostic -match 'HostKeyPolicy\.Evaluate\(') 'Production callbacks do not consume the tested decision policy.'
-    foreach ($source in @($mount, $diagnostic)) {
+    Assert-True ($owner -match 'HostKeyPolicy\.Evaluate\(' -and $diagnostic -match 'HostKeyPolicy\.Evaluate\(') 'Production callbacks do not consume the tested decision policy.'
+    foreach ($source in @($owner, $diagnostic)) {
         $binding = [regex]::Match($source, '\b(?:var|HostKeyDecision)\s+(?<decision>\w+)\s*=\s*HostKeyPolicy\.Evaluate\(')
         Assert-True $binding.Success 'No production binding of the tested policy result.'
         $decision = [regex]::Escape($binding.Groups['decision'].Value)
         Assert-True ($source -match ('e\.CanTrust\s*=\s*' + $decision + '\.CanTrust')) 'Callback does not apply the tested policy result to CanTrust.'
     }
-    Assert-True (([regex]::Matches($mount, 'HostKeyReceived\s*\+=\s*VerifyHostKey')).Count -eq 2) 'Pool/monitor verification attachment changed; inspect all client factories.'
-    Assert-True ($mount -match 'e\.CanTrust\s*=' -and $diagnostic -match 'e\.CanTrust\s*=') 'Decision is not applied to SSH.NET trust callbacks.'
-    Assert-True ($mount -match '_profile\.HostKeyFingerprint\s*=' -and $mount -match 'IsFirstUse') 'Mount first-use persistence semantics need review.'
+    Assert-True ($owner -match '_verifyHostKey\s*=\s*VerifyHostKey\s*;' -and $owner -match '_factory\.Connect\([^;]*_verifyHostKey') 'Connection owner no longer hands its verification callback to every connection attempt.'
+    Assert-True (([regex]::Matches($factory, 'HostKeyReceived\s*\+=')).Count -eq 1 -and $factory -match 'HostKeyReceived\s*\+=\s*verifyHostKey\s*;') 'Factory verification attachment changed; inspect all client factories.'
+    Assert-True ($factory -match 'ArgumentNullException\.ThrowIfNull\(\s*verifyHostKey\s*\)') 'Factory must refuse to connect without a host-key callback.'
+    $clientSources = @(Get-ChildItem (Join-Path $root 'Services'), (Join-Path $root 'ViewModels'), (Join-Path $root 'Helpers'), (Join-Path $root 'Models') -Filter '*.cs' -File -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { (Get-Content $_.FullName -Raw) -match '\bnew\s+(?:Renci\.SshNet\.)?SftpClient\s*\(' } | ForEach-Object { $_.Name } | Sort-Object)
+    Assert-True (($clientSources -join ',') -ceq 'ConnectionTestService.cs,SshNetSftpConnection.cs') "SFTP clients created outside the reviewed factory and diagnostic: $($clientSources -join ', ')."
+    $factories = @(Get-ChildItem (Join-Path $root 'Services') -Filter '*.cs' -File | Where-Object { (Get-Content $_.FullName -Raw) -match ':\s*ISftpConnectionFactory\b' })
+    Assert-True ($factories.Count -eq 1 -and $factories[0].Name -ceq 'SshNetSftpConnection.cs') 'Unexpected production connection factory; inspect its host-key handling.'
+    Assert-True ($owner -match 'e\.CanTrust\s*=' -and $diagnostic -match 'e\.CanTrust\s*=') 'Decision is not applied to SSH.NET trust callbacks.'
+    Assert-True ($owner -match '_profile\.HostKeyFingerprint\s*=' -and $owner -match 'IsFirstUse') 'Mount first-use persistence semantics need review.'
     Assert-True ($diagnostic -notmatch 'profile\.HostKeyFingerprint\s*=') 'Diagnostic path must not overwrite stored trust.'
 }
 Case 'Current production transport remains SFTP without direct SCP/shell fallback' {

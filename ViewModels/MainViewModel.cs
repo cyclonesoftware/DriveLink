@@ -198,9 +198,23 @@ public class MainViewModel : INotifyPropertyChanged
 
         ReconnectCommand = new AsyncRelayCommand<ConnectionViewModel>(async vm =>
         {
-            // Recover a dropped mount in one click: clean up the dead session
-            // (releasing the WinFsp host and drive letter), then re-SSH and re-mount.
-            await _mounts.UnmountAsync(vm!.Id);
+            // A drive that is still mounted retries its connection at once; it also
+            // keeps retrying by itself, so a failure here only informs the person.
+            try
+            {
+                if (await _mounts.RetryConnectionNowAsync(vm!.Id))
+                {
+                    return;
+                }
+            }
+            catch (InvalidOperationException ex)
+            {
+                MountError?.Invoke(ex.Message);
+                return;
+            }
+
+            // No active mount: clean up any leftover state, then re-SSH and re-mount.
+            await _mounts.UnmountAsync(vm.Id);
 
             if (vm.NeedsCredentials)
             {

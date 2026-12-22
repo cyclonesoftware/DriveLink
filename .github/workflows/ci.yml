@@ -59,6 +59,8 @@ jobs:
           Invoke-ApplicationTests -Root $PWD.Path
       - name: Build the conformance harness (not run)
         run: dotnet build tests/DriveLink.Conformance/DriveLink.Conformance.csproj -c Release
+      - name: Build the throughput probe (not run)
+        run: dotnet build tests/DriveLink.ThroughputProbe/DriveLink.ThroughputProbe.csproj -c Release
       - name: Keep test results on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

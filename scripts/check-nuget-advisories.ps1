@@ -7,6 +7,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $projects = @('DriveLink.csproj', 'tests/DriveLink.Import.Tests/DriveLink.Import.Tests.csproj',
     'tests/DriveLink.Conformance/DriveLink.Conformance.csproj',
+    'tests/DriveLink.ThroughputProbe/DriveLink.ThroughputProbe.csproj',
     'Installer/DriveLink.Installer.wixproj', 'Installer/DriveLink.Bundle.wixproj')
 $failed = @()
 foreach ($project in $projects) {

@@ -45,7 +45,7 @@ public class MountService
                 var hideDotFiles = profile.HideDotFilesOverride ?? defaultHide;
                 var cacheTimeout = Math.Clamp(profile.CacheDurationSeconds, 0, 300) * 1000;
                 var fs   = new SftpFileSystem(profile, hideDotFiles);
-                fs.ConnectionLost += () => OnConnectionLost(profile.Id, fs);
+                fs.ConnectionStateChanged += connectionState => OnConnectionStateChanged(profile.Id, fs, connectionState);
                 fs.DeferredWriteFailed += (remotePath, _) =>
                     DeferredWriteFailed?.Invoke(this, new DeferredWriteFailedEventArgs(
                         profile.DisplayName, driveLetter, Path.GetFileName(remotePath)));
@@ -110,6 +110,14 @@ public class MountService
 
                 state.IsMounted = true;
                 _mounts[profile.Id] = new ActiveMount(fs, host, state);
+
+                // A drop between Connect and here raised its event before the mount was
+                // registered, so read the current state once.
+                if (fs.ConnectionState == SftpConnectionState.Reconnecting)
+                {
+                    state.IsMounted = false;
+                    state.IsConnectionLost = true;
+                }
             });
 
             _config.SaveHostKeyFingerprint(profile, profile.HostKeyFingerprint);
@@ -155,23 +163,62 @@ public class MountService
     }
 
     /// <summary>
-    /// Invoked when a mounted session's SSH connection drops. Transitions the mount
-    /// into the "connection lost" state while keeping the WinFsp host and drive letter
-    /// reserved, so the user can recover with one click (Reconnect) — see
-    /// <see cref="MountState.IsConnectionLost"/>. No automatic reconnect is attempted.
+    /// The Reconnect action for a drive that is still mounted: retries the shared
+    /// connections at once instead of waiting for the next automatic retry (ADR 0002).
+    /// Returns false when the profile has no active mount, so the caller can mount it
+    /// afresh. Throws <see cref="InvalidOperationException"/> with a message for the
+    /// person when the attempt fails, including a refused host key.
     /// </summary>
-    private void OnConnectionLost(string profileId, SftpFileSystem fs)
+    public async Task<bool> RetryConnectionNowAsync(string profileId)
     {
-        if (!_mounts.TryGetValue(profileId, out var mount)) return;
+        if (!_mounts.TryGetValue(profileId, out var mount))
+        {
+            return false;
+        }
+
+        LoggingService.Info("ReconnectRequested", $"Retrying the connection for {mount.State.DriveLetter}: now.");
+        await Task.Run(mount.Fs.RetryConnectionNow).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Invoked when a mount's shared SSH connections are lost or restored. While lost,
+    /// the mount shows as "connection lost" (reconnecting) and keeps its WinFsp host and
+    /// drive letter; the connections are retried automatically with growing waits and
+    /// the drive returns to mounted by itself — see <see cref="MountState.IsConnectionLost"/>.
+    /// </summary>
+    private void OnConnectionStateChanged(string profileId, SftpFileSystem fs, SftpConnectionState connectionState)
+    {
+        if (connectionState is not (SftpConnectionState.Reconnecting or SftpConnectionState.Connected))
+        {
+            return;
+        }
+
         // Ignore a late event from a session that has already been replaced
         // (e.g. after the user reconnected) or torn down.
-        if (!ReferenceEquals(mount.Fs, fs)) return;
-        if (mount.State.IsConnectionLost) return;
+        if (!_mounts.TryGetValue(profileId, out var mount) || !ReferenceEquals(mount.Fs, fs))
+        {
+            return;
+        }
 
-        mount.State.IsMounted = false;
-        mount.State.IsConnectionLost = true;
-        LoggingService.Warn("ConnectionLost",
-            $"Connection lost on {mount.State.DriveLetter}:; awaiting user reconnect.");
+        var lost = connectionState == SftpConnectionState.Reconnecting;
+        if (mount.State.IsConnectionLost == lost)
+        {
+            return;
+        }
+
+        mount.State.IsMounted = !lost;
+        mount.State.IsConnectionLost = lost;
+        if (lost)
+        {
+            LoggingService.Warn("ConnectionLost",
+                $"Connection lost on {mount.State.DriveLetter}:; reconnecting automatically.");
+        }
+        else
+        {
+            LoggingService.Info("ConnectionRestored", $"Connection restored on {mount.State.DriveLetter}:.");
+        }
+
         RaiseStateChanged(mount.State);
     }
 

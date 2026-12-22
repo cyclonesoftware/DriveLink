@@ -77,8 +77,9 @@ public class ConnectionViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// True when the SSH session dropped while mounted. Surfaces the "Connection lost"
-    /// status and the Reconnect button (see <see cref="MainViewModel.ReconnectCommand"/>).
+    /// True when the SSH session dropped while mounted and DriveLink is reconnecting by
+    /// itself. Surfaces the "Reconnecting…" status and the Reconnect button, which retries
+    /// at once (see <see cref="MainViewModel.ReconnectCommand"/>).
     /// </summary>
     public bool IsConnectionLost
     {
@@ -96,7 +97,7 @@ public class ConnectionViewModel : INotifyPropertyChanged
     public bool   IsDisconnected => !_isMounted && !_isConnecting && !_isConnectionLost;
     public string StatusText     => _isMounted        ? "Connected"         :
                                     _isConnecting     ? "Connecting…"       :
-                                    _isConnectionLost ? "Connection lost"   :
+                                    _isConnectionLost ? "Reconnecting…" :
                                     NeedsCredentials  ? "Credentials needed" :
                                     NeedsSecretPrompt ? "Ready - will ask"   : "Disconnected";
 
