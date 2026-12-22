@@ -11,6 +11,13 @@
       Scope="perMachine"
       UpgradeCode="e9fe4a0a-218f-4325-8c02-eda69491872a">
 
+    <!--
+      Replace any installed version, including earlier 32-bit packages and a rebuild with
+      the same version number. The UpgradeCode above must never change.
+    -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed."/>
+
     <!-- One self-contained MSI; without this the app files go in a separate cab1.cab. -->
     <MediaTemplate EmbedCab="yes"/>
 
@@ -29,8 +36,25 @@
       transform. They are written to HKLM\SOFTWARE\DriveLink; Group Policy values under
       HKLM\SOFTWARE\Policies\DriveLink take precedence. See deploy/README.md.
     -->
-    <Property Id="CONFIGURL" Secure="yes"/>
-    <Property Id="CONFIGSIGNINGKEYS" Secure="yes"/>
+    <Property Id="CONFIGURL" Secure="yes">
+      <RegistrySearch Id="PreviousConfigUrl" Root="HKLM" Key="SOFTWARE\DriveLink" Name="ConfigUrl" Type="raw"/>
+    </Property>
+    <Property Id="CONFIGSIGNINGKEYS" Secure="yes">
+      <RegistrySearch Id="PreviousConfigSigningKeys" Root="HKLM" Key="SOFTWARE\DriveLink" Name="ConfigSigningKeys" Type="raw"/>
+    </Property>
+
+    <!--
+      An upgrade removes the old version's values, so the searches above carry them over.
+      A search overwrites a command-line value; save and restore it so that one wins.
+    -->
+    <SetProperty Action="SaveConfigUrl" Id="CMDLINE_CONFIGURL" Value="[CONFIGURL]"
+                 Before="AppSearch" Sequence="first" Condition="CONFIGURL"/>
+    <SetProperty Action="RestoreConfigUrl" Id="CONFIGURL" Value="[CMDLINE_CONFIGURL]"
+                 After="AppSearch" Sequence="first" Condition="CMDLINE_CONFIGURL"/>
+    <SetProperty Action="SaveConfigSigningKeys" Id="CMDLINE_CONFIGSIGNINGKEYS" Value="[CONFIGSIGNINGKEYS]"
+                 Before="AppSearch" Sequence="first" Condition="CONFIGSIGNINGKEYS"/>
+    <SetProperty Action="RestoreConfigSigningKeys" Id="CONFIGSIGNINGKEYS" Value="[CMDLINE_CONFIGSIGNINGKEYS]"
+                 After="AppSearch" Sequence="first" Condition="CMDLINE_CONFIGSIGNINGKEYS"/>
 
     <!--
       %ProgramData%\DriveLink is the default location of the signed system.json. DriveLink
@@ -55,10 +79,17 @@
       <ComponentRef Id="StartMenuShortcut"/>
     </Feature>
 
+    <!--
+      Only a rebranded build writes AppName and SupportUrl. The standard build leaves them
+      alone, so an upgrade never replaces branding an administrator set in this key.
+    -->
     <Component Id="BrandingRegistryScaffold" Directory="INSTALLFOLDER" Guid="*">
       <RegistryKey Root="HKLM" Key="SOFTWARE\DriveLink">
-        <RegistryValue Name="AppName" Value="$(var.AppName)" Type="string" KeyPath="yes"/>
+        <RegistryValue Name="InstalledVersion" Value="[ProductVersion]" Type="string" KeyPath="yes"/>
+        <?if $(var.AppName) != "DriveLink" ?>
+        <RegistryValue Name="AppName" Value="$(var.AppName)" Type="string"/>
         <RegistryValue Name="SupportUrl" Value="$(var.AppUrl)" Type="string"/>
+        <?endif ?>
       </RegistryKey>
     </Component>
 

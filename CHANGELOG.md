@@ -46,6 +46,12 @@
 ### Build and release (2026-12-21)
 - Added GitHub Actions: checks and installer builds for pull requests and `master`, and
   draft releases from version tags. See Releasing in the README.
+- The MSI is now 64-bit and installs to `C:\Program Files\DriveLink`. Before,
+  `CONFIGURL` and `CONFIGSIGNINGKEYS` went to the 32-bit registry, which the app does not
+  read. If you use Startup with Windows, turn it off and on again after upgrading.
+- Installing a new version now replaces the old one instead of leaving both installed,
+  keeps `CONFIGURL` and `CONFIGSIGNINGKEYS`, and refuses to install an older version.
+- CI now installs, upgrades and removes the built installers.
 - The MSI is now one self-contained file. Before, the app files were in a separate
   `cab1.cab` that had to stay beside it.
 - Builds and installers now include `LICENSE` and `THIRD-PARTY-NOTICES.md`, and both

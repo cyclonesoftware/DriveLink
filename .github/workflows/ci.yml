@@ -122,6 +122,9 @@ jobs:
         run: dotnet build Installer/DriveLink.Bundle.wixproj -c Release
       - name: Collect the release files
         run: ./scripts/collect-release-files.ps1 -OutDir release-files
+      - name: Install, upgrade and uninstall on this runner
+        timeout-minutes: 10
+        run: ./scripts/test-installer.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files

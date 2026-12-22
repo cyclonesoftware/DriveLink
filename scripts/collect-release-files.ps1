@@ -20,6 +20,7 @@ if (Get-ChildItem -LiteralPath $built -Filter '*.cab' -Recurse -File) {
 # WixUI shows placeholder text as the licence unless the MSI supplies its own.
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $database = $installer.OpenDatabase((Join-Path $built 'en-US/DriveLink.Installer.msi'), 0)
+$platform = $database.SummaryInformation(0).Property(7)
 $view = $database.OpenView('SELECT `Text` FROM `Control` WHERE `Type` = ''ScrollableText''')
 $licenceTexts = @()
 try {
@@ -33,6 +34,8 @@ finally {
 if ($licenceTexts.Count -eq 0 -or @($licenceTexts | Where-Object { $_ -notmatch 'GNU AFFERO GENERAL PUBLIC LICENSE' }).Count -gt 0) {
     throw 'The MSI licence page does not show the AGPL text. Check WixUILicenseRtf in Installer/Package.wxs.'
 }
+# The app reads the 64-bit registry, which a 32-bit MSI does not write to.
+if ($platform -notlike 'x64;*') { throw "The MSI must be 64-bit, but its platform is '$platform'." }
 
 $null = New-Item -ItemType Directory -Path $OutDir
 Copy-Item -LiteralPath (Join-Path $built 'DriveLink.Bundle.exe') "$OutDir/DriveLink-$version-setup.exe"

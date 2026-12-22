@@ -23,6 +23,8 @@
 
   <PropertyGroup>
     <OutputType>Package</OutputType>
+    <!-- The app is 64-bit and reads the 64-bit registry, so the MSI must be 64-bit too. -->
+    <InstallerPlatform>x64</InstallerPlatform>
     <!--
       Installer version for app 2026.12.21. MSI cannot use year 2026 as the
       major field. Mapping: (year - 2000).month.day = 26.12.21.

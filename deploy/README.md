@@ -38,22 +38,10 @@ installs the DriveLink MSI.  A single command handles everything:
 DriveLink.Bundle.exe /install /quiet /norestart
 ```
 
-To brand the app at install time:
-
-```cmd
-DriveLink.Bundle.exe /install /quiet /norestart /BundleAppName="Contoso Drive Mapper"
-```
-
 ### MSI only (WinFsp already present)
 
 ```cmd
 msiexec /i DriveLink.Installer.msi /qn /norestart
-```
-
-With branding:
-
-```cmd
-msiexec /i DriveLink.Installer.msi /qn /norestart APPNAME="Contoso Drive Mapper"
 ```
 
 ### SCCM / Intune detection rule
@@ -61,25 +49,20 @@ msiexec /i DriveLink.Installer.msi /qn /norestart APPNAME="Contoso Drive Mapper"
 | Type | Value |
 |---|---|
 | Registry key | `HKLM\SOFTWARE\DriveLink` |
-| Value | `AppName` |
-| Detection | Key exists |
+| Value | `InstalledVersion` |
+| Detection | String equals the MSI version, for example `26.12.21` |
 
 ---
 
 ## 2. Runtime Branding
 
-The `APPNAME` MSI property controls the name written to the registry and used in the
-Programs and Features entry, Start Menu shortcut, and window title — **without rebuilding
-the MSI**.
+Set the name, description, support link and tray icon with Group Policy (§4) or the
+registry (§3). Both work after installation, **without rebuilding the MSI**. They do not
+change the Start menu shortcut or the Installed apps entry; those need a
+[rebranded build](../README.md#branding-at-build-time).
 
-| Tool | Command |
-|---|---|
-| Bootstrapper | `/BundleAppName="Your App Name"` |
-| MSI direct | `APPNAME="Your App Name"` |
-
-The internal install path (`%ProgramFiles%\DriveLink\`) and registry root
-(`HKLM\SOFTWARE\DriveLink`) are **not** parameterised — the app reads those paths
-directly and they stay consistent across all branded deployments.
+The install path (`%ProgramFiles%\DriveLink\`) and registry root (`HKLM\SOFTWARE\DriveLink`)
+are the same in every deployment.
 
 ---
 
@@ -90,7 +73,7 @@ The app reads branding from two registry keys in priority order:
 | Priority | Key | Set by |
 |---|---|---|
 | **1 — enforced** | `HKLM\SOFTWARE\Policies\DriveLink` | ADMX / GPMC (see §4) |
-| **2 — preference** | `HKLM\SOFTWARE\DriveLink` | MSI scaffold, GPO Registry Prefs, PowerShell |
+| **2 — preference** | `HKLM\SOFTWARE\DriveLink` | Rebranded builds, GPO Registry Prefs, PowerShell |
 
 All values are `REG_SZ` and optional.
 
@@ -416,11 +399,11 @@ if the connection requires credentials that have not yet been set by the user.
 
    | Setting | Value |
    |---|---|
-   | Install command | `DriveLink.Bundle.exe /install /quiet /norestart /BundleAppName="Contoso Drive Mapper"` |
+   | Install command | `DriveLink.Bundle.exe /install /quiet /norestart` |
    | Uninstall command | `DriveLink.Bundle.exe /uninstall /quiet /norestart` |
    | Install behaviour | System |
    | Restart behaviour | No specific action |
-   | Detection rule | Registry → `HKLM\SOFTWARE\DriveLink` → key exists |
+   | Detection rule | Registry → `HKLM\SOFTWARE\DriveLink` → `InstalledVersion` equals the MSI version |
    | Requirement | OS: Windows 10 1809+ x64 |
 
 3. To set branding after install, create a second Win32 app (or a Platform Script)
@@ -434,9 +417,10 @@ if the connection requires credentials that have not yet been set by the user.
 
 | Item | On upgrade |
 |---|---|
-| Application binaries | Replaced by new version |
+| Application binaries | Replaced; only one version is installed. Installing an older version is refused |
 | `%ProgramData%\DriveLink\system.json` | **Never overwritten** — the signed document you published survives |
-| `HKLM\SOFTWARE\DriveLink` branding values | **Never overwritten** — GPO-set values survive |
+| `ConfigUrl` and `ConfigSigningKeys` set by the MSI | **Kept**, unless you pass a new `CONFIGURL` or `CONFIGSIGNINGKEYS` |
+| Branding values you set in `HKLM\SOFTWARE\DriveLink` | **Not overwritten** by the standard build; a rebranded build writes its own `AppName` and `SupportUrl` |
 | `%AppData%\DriveLink\user.json` | **Not touched** — user preferences and encrypted credentials survive |
 
 ---
@@ -447,7 +431,8 @@ if the connection requires credentials that have not yet been set by the user.
 
 | Value | Type | Default | Description |
 |---|---|---|---|
-| `AppName` | REG_SZ | `DriveLink` | App name (set by MSI `APPNAME` property) |
+| `AppName` | REG_SZ | `DriveLink` | App name |
+| `InstalledVersion` | REG_SZ | *(MSI version)* | Written by the MSI; use it for detection |
 | `AppIcon` | REG_SZ | *(empty)* | Absolute path to tray icon `.ico` |
 | `AboutText` | REG_SZ | *(empty)* | About dialog body text |
 | `SupportUrl` | REG_SZ | *(empty)* | Support hyperlink (http/https) |
