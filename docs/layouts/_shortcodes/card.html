@@ -1,0 +1,1 @@
+{{ with .Page.GetPage (.Get "page") }}<a class="card" href="{{ .RelPermalink }}"><strong>{{ $.Get "title" }}</strong><span>{{ $.Inner }}</span></a>{{ else }}{{ errorf "%s: missing page %q" .Position (.Get "page") }}{{ end }}

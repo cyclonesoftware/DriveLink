@@ -1,0 +1,27 @@
+{{ define "main" }}
+{{ if eq .Section "docs" }}
+<div class="layout">
+  <aside class="sidebar"><nav aria-label="Documentation">{{ partial "sidebar.html" . }}</nav></aside>
+  <details class="mobile-nav"><summary>Documentation menu</summary><nav aria-label="Documentation pages">{{ partial "sidebar.html" . }}</nav></details>
+  <main id="content" class="prose">
+    <p class="eyebrow">{{ .Params.group }}</p>
+    <h1>{{ .Title }}</h1>
+    {{ with .Description }}<p class="lead">{{ . }}</p>{{ end }}
+    {{ .Content }}
+    <nav class="pager" aria-label="More pages">
+      {{ $pages := (site.GetPage "/docs").RegularPages.ByWeight }}
+      {{ with $pages.Next . }}<a href="{{ .RelPermalink }}"><small>Previous</small>{{ .LinkTitle }}</a>{{ end }}
+      {{ with $pages.Prev . }}<a class="next" href="{{ .RelPermalink }}"><small>Next</small>{{ .LinkTitle }}</a>{{ end }}
+    </nav>
+  </main>
+  {{ if gt (len .Fragments.Headings) 0 }}<aside class="toc"><p class="group">On this page</p>{{ .TableOfContents }}</aside>{{ end }}
+</div>
+{{ else }}
+<main id="content" class="prose single">
+  {{ with .Params.eyebrow }}<p class="eyebrow">{{ . }}</p>{{ end }}
+  <h1>{{ .Title }}</h1>
+  {{ with .Description }}<p class="lead">{{ . }}</p>{{ end }}
+  {{ .Content }}
+</main>
+{{ end }}
+{{ end }}

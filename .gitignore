@@ -3,3 +3,8 @@ bin
 obj
 .dotnet-home
 publish
+
+# Hugo site output
+docs/public/
+docs/resources/
+.hugo_build.lock

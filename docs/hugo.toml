@@ -1,0 +1,35 @@
+# DriveLink documentation site. Preview: hugo server --source docs
+# Only docs/content is published; the engineering notes elsewhere in docs/ are not.
+baseURL = '/'
+relativeURLs = true
+locale = 'en-us'
+title = 'DriveLink'
+disableKinds = ['taxonomy', 'term', 'rss']
+enableGitInfo = false
+
+[params]
+  description = 'Map SFTP servers as Windows drive letters.'
+  repo = 'https://github.com/cyclonesoftware/DriveLink'
+  contact = 'support@cyclonesoftware.com'
+
+[[menus.main]]
+  name = 'Documentation'
+  pageRef = '/docs'
+  weight = 1
+[[menus.main]]
+  name = 'Open source'
+  pageRef = '/open-source'
+  weight = 2
+[[menus.main]]
+  name = 'Central management'
+  pageRef = '/central-management'
+  weight = 3
+
+[markup.goldmark.renderer]
+  unsafe = false
+[markup.highlight]
+  noClasses = true
+  style = 'nord'
+[markup.tableOfContents]
+  startLevel = 2
+  endLevel = 3

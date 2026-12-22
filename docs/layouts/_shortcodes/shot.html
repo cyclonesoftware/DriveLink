@@ -1,0 +1,4 @@
+{{- $name := .Get "src" -}}
+{{- with resources.Get (printf "images/%s.png" $name) -}}
+<figure class="shot"><a href="{{ .RelPermalink }}"><img src="{{ .RelPermalink }}" width="{{ .Width }}" height="{{ .Height }}" alt="{{ $.Get "alt" }}" loading="lazy"></a>{{ with $.Get "caption" }}<figcaption>{{ . | markdownify }}</figcaption>{{ end }}</figure>
+{{- else -}}{{ errorf "%s: missing screenshot %q" .Position $name }}{{- end -}}

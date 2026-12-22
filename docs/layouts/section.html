@@ -1,0 +1,15 @@
+{{ define "main" }}
+<div class="layout">
+  <aside class="sidebar"><nav aria-label="Documentation">{{ partial "sidebar.html" . }}</nav></aside>
+  <main id="content" class="prose">
+    <h1>{{ .Title }}</h1>
+    {{ with .Description }}<p class="lead">{{ . }}</p>{{ end }}
+    {{ .Content }}
+    {{ $all := .RegularPages.ByWeight }}
+    {{ range slice "Get started" "Using DriveLink" "For IT" "Help" }}
+    <h2>{{ . }}</h2>
+    <div class="cards">{{ range where $all "Params.group" . }}<a class="card" href="{{ .RelPermalink }}"><strong>{{ .LinkTitle }}</strong><span>{{ .Description }}</span></a>{{ end }}</div>
+    {{ end }}
+  </main>
+</div>
+{{ end }}
