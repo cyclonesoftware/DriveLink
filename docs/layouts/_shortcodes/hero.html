@@ -1,0 +1,9 @@
+<section class="hero">
+  <div>
+    <p class="eyebrow">Free and open source · Beta</p>
+    <h1>{{ .Get "title" }}</h1>
+    <p class="lead">{{ .Inner }}</p>
+    <p class="actions"><a class="button primary" href="{{ (site.GetPage "/docs/install").RelPermalink }}">Install DriveLink</a><a class="button" href="{{ (site.GetPage "/docs/quick-start").RelPermalink }}">Quick start</a></p>
+  </div>
+  {{ with resources.Get "images/main-connected.png" }}<img src="{{ .RelPermalink }}" width="{{ .Width }}" height="{{ .Height }}" alt="DriveLink main window with one connected drive and three other connections">{{ end }}
+</section>

@@ -1,0 +1,10 @@
+{{- $current := . -}}
+{{- range slice "Get started" "Using DriveLink" "For IT" "Help" -}}
+{{- $group := . -}}
+<p class="group">{{ $group }}</p>
+<ul>
+{{- range where (site.GetPage "/docs").RegularPages.ByWeight "Params.group" $group }}
+  <li><a href="{{ .RelPermalink }}"{{ if eq . $current }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a></li>
+{{- end }}
+</ul>
+{{- end -}}

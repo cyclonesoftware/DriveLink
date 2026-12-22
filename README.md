@@ -75,6 +75,21 @@ DriveLink.Bundle.exe /install /quiet /norestart
 
 ---
 
+## Documentation site
+
+The user documentation is a [Hugo](https://gohugo.io/) site in `docs/`. Only
+`docs/content/` is published; the specs, decisions and plans beside it are not.
+
+```powershell
+hugo server --source docs
+```
+
+`hugo --source docs` writes the site to `docs/public/`. Broken internal links and
+missing screenshots fail the build. Cover server addresses, usernames, fingerprints and
+file names in new screenshots.
+
+---
+
 ## Building from source
 
 The app, the WiX v4 installer (`Installer/`), Group Policy templates and deployment

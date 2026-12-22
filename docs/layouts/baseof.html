@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ if .IsHome }}{{ site.Title }} – {{ site.Params.description }}{{ else }}{{ .Title }} – {{ site.Title }}{{ end }}</title>
+  <meta name="description" content="{{ with .Description }}{{ . }}{{ else }}{{ site.Params.description }}{{ end }}">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="{{ "favicon.ico" | relURL }}">
+  {{ with resources.Get "css/site.css" | minify | fingerprint }}<link rel="stylesheet" href="{{ .RelPermalink }}">{{ end }}
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="{{ "/" | relURL }}">{{ with resources.Get "images/app-icon.png" }}{{ with .Resize "56x" }}<img src="{{ .RelPermalink }}" width="28" height="28" alt="">{{ end }}{{ end }}<span>{{ site.Title }}</span></a>
+    <nav aria-label="Main">
+      {{ $page := . }}
+      {{ range site.Menus.main }}<a href="{{ .URL }}"{{ if or ($page.IsMenuCurrent "main" .) ($page.HasMenuCurrent "main" .) (and (eq .Name "Documentation") (eq $page.Section "docs")) }} aria-current="true"{{ end }}>{{ .Name }}</a>{{ end }}
+      <a href="{{ site.Params.repo }}">GitHub</a>
+    </nav>
+  </header>
+  {{ block "main" . }}{{ end }}
+  <footer>
+    <p>Copyright © 2026 Cyclone Software. DriveLink is licensed under the <a href="{{ site.Params.repo }}/blob/master/LICENSE">GNU AGPL-3.0</a>.</p>
+    <p>WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos. <a href="https://github.com/winfsp/winfsp">https://github.com/winfsp/winfsp</a></p>
+  </footer>
+</body>
+</html>

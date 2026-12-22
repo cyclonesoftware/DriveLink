@@ -1,0 +1,8 @@
+{{- $u := urls.Parse .Destination -}}
+{{- $href := .Destination -}}
+{{- if and (not $u.IsAbs) $u.Path -}}
+  {{- with .Page.GetPage $u.Path -}}{{- $href = .RelPermalink -}}{{- with $u.Fragment }}{{ $href = printf "%s#%s" $href . }}{{ end -}}
+  {{- else -}}{{- errorf "%s: broken link %q" .Page.File.Path .Destination -}}{{- end -}}
+{{- end -}}
+<a href="{{ $href | safeURL }}">{{ .Text }}</a>
+{{- /* */ -}}
